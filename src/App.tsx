@@ -2,6 +2,10 @@ import { useEffect, useState } from "react";
 import { TierCard } from "@/components/TierCard";
 import { RunControls } from "@/components/RunControls";
 import { LogViewer } from "@/components/LogViewer";
+import { TestDigest } from "@/components/TestDigest";
+import { SettingsPage } from "@/components/SettingsPage";
+import { Button } from "@/components/ui/button";
+import { Settings as SettingsIcon } from "lucide-react";
 import { useBuild } from "@/lib/useBuild";
 import { selectedTiers, type TierSelection } from "@/lib/runner";
 import { getActiveProfile, type TierKey } from "@/lib/settings";
@@ -12,6 +16,7 @@ function App() {
   const [mode, setMode] = useState<BuildMode>("fast");
   const [customArgs, setCustomArgs] = useState("");
   const [selection, setSelection] = useState<TierSelection>({ kind: "all" });
+  const [page, setPage] = useState<"dashboard" | "settings">("dashboard");
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
@@ -36,13 +41,25 @@ function App() {
         <h1 className="text-lg font-semibold">OMS Builder</h1>
         <span className="text-muted-foreground text-sm">{profile.name}</span>
         <span
-          className={`ml-auto font-mono text-xs ${b.java?.error ? "text-red-300" : "text-muted-foreground"}`}
-          title={b.java?.error}
+          className={`ml-auto rounded-full px-2 py-0.5 font-mono text-xs ${b.java?.error ? "bg-red-500/20 text-red-300" : "bg-muted text-muted-foreground"}`}
+          title={b.java?.error ?? "JDK used by this profile (details in Settings)"}
         >
-          {b.java ? (b.java.version ?? `java check failed: ${b.java.error}`) : "checking java..."}
+          {b.jdk?.name ?? "No JDK"}: {b.java ? (b.java.version ?? "check failed") : "checking..."}
         </span>
+        <Button
+          size="sm"
+          variant={page === "settings" ? "secondary" : "ghost"}
+          disabled={b.running}
+          onClick={() => setPage(page === "settings" ? "dashboard" : "settings")}
+        >
+          <SettingsIcon /> Settings
+        </Button>
       </header>
 
+      {page === "settings" ? (
+        <SettingsPage key={JSON.stringify(b.settings)} settings={b.settings} onSave={b.updateSettings} />
+      ) : (
+        <>
       <div className="flex gap-3">
         {b.tierKeys.map((k) => (
           <TierCard
@@ -85,7 +102,11 @@ function App() {
         </div>
       )}
 
+      <TestDigest tiers={b.tiers} tierKeys={b.tierKeys} tierLabels={tierLabels} />
+
       <LogViewer store={b.store} tierKeys={b.tierKeys} tierLabels={tierLabels} />
+        </>
+      )}
     </main>
   );
 }

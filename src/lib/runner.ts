@@ -1,6 +1,8 @@
 import { Command, type Child } from "@tauri-apps/plugin-shell";
 import { exists } from "@tauri-apps/plugin-fs";
-import { TIER_KEYS, getActiveProfile, tierPath, type Settings, type TierKey } from "./settings";
+import { TIER_KEYS, getActiveProfile, getProfileJdk, tierPath, type Settings, type TierKey } from "./settings";
+import { collectTierDigest, type ReportDigest } from "./reports";
+import { collectCrashFiles, isCrashLine, type CrashFile } from "./crash";
 import { buildMavenArgs, type BuildMode } from "./maven";
 
 export type TierStatus = "idle" | "running" | "passed" | "failed" | "skipped" | "cancelled";
@@ -22,6 +24,12 @@ export interface TierResult {
   reason?: string;
   /** The command line that was run, for display. */
   command?: string;
+  /** Failed-test digest parsed from surefire/failsafe reports (after the tier ran). */
+  digest?: ReportDigest;
+  /** True when the log showed a forked VM crash. */
+  crashed?: boolean;
+  /** Crash files copied into the run folder. */
+  crashFiles?: CrashFile[];
 }
 
 export type LogStream = "stdout" | "stderr" | "info";
@@ -31,6 +39,8 @@ export interface RunOptions {
   /** Free-form Maven arguments, used when mode is "custom". */
   customArgs?: string;
   selection: TierSelection;
+  /** Run folder; when set, crash files are collected into <runDir>/crash. */
+  runDir?: string;
   /** Called whenever a tier's result changes (status, duration, reason). */
   onTier?: (result: TierResult) => void;
   /** Called per output line. tier is null for run-level messages (e.g. java -version). */
@@ -54,23 +64,30 @@ export function selectedTiers(sel: TierSelection): TierKey[] {
 const SYSTEM_PATH = "C:\\Windows\\System32;C:\\Windows";
 
 /** Environment for spawned processes: JAVA_HOME and PATH with the JDK and Maven first. */
-export function buildEnv(settings: Settings): Record<string, string> {
-  const javaBin = `${settings.javaHome.replace(/[\\/]+$/, "")}\\bin`;
-  const mvnBin = `${settings.mavenHome.replace(/[\\/]+$/, "")}\\bin`;
+export function buildEnv(javaHome: string, mavenHome: string): Record<string, string> {
+  const javaBin = `${javaHome.replace(/[\\/]+$/, "")}\\bin`;
+  const mvnBin = `${mavenHome.replace(/[\\/]+$/, "")}\\bin`;
   return {
-    JAVA_HOME: settings.javaHome,
-    MAVEN_HOME: settings.mavenHome,
+    JAVA_HOME: javaHome,
+    MAVEN_HOME: mavenHome,
     PATH: `${javaBin};${mvnBin};${SYSTEM_PATH}`,
   };
 }
 
-/** Run `java -version` with the configured environment; returns its first line. Throws if it fails. */
-export async function verifyJava(settings: Settings): Promise<string> {
-  const out = await Command.create("java", ["-version"], { env: buildEnv(settings) }).execute();
+/** Extract the version from a `java -version` first line, e.g. `openjdk version "1.8.0_342"` -> `1.8.0_342`. */
+export function parseJavaVersion(line: string): string {
+  return /"([^"]+)"/.exec(line)?.[1] ?? line;
+}
+
+/** Run `java -version` with a JDK; returns the first line and the parsed version. Throws if it fails. */
+export async function verifyJava(javaHome: string, mavenHome: string): Promise<{ line: string; version: string }> {
+  if (!javaHome.trim()) throw new Error("JDK path is empty");
+  const out = await Command.create("java", ["-version"], { env: buildEnv(javaHome, mavenHome) }).execute();
   if (out.code !== 0) throw new Error(`java -version exited with ${out.code}: ${out.stderr || out.stdout}`);
   // java prints its version on stderr.
   const text = (out.stderr || out.stdout).trim();
-  return text.split(/\r?\n/)[0] ?? text;
+  const line = (text.split(/\r?\n/)[0] ?? text).trim();
+  return { line, version: parseJavaVersion(line) };
 }
 
 /** Pull a short failure reason out of Maven [ERROR] lines. */
@@ -78,12 +95,13 @@ function failureReason(errors: string[]): string | undefined {
   const goal = errors.find((l) => l.startsWith("[ERROR] Failed to execute goal"));
   const line =
     goal ?? errors.find((l) => /^\[ERROR\]\s+\S/.test(l) && !/^\[ERROR\]\s+(->|For more|Re-run|To see|Help)/.test(l));
-  return line?.replace(/^\[ERROR\]\s*/, "");
+  return line?.replace(/^\[ERROR\]\s*/, "").trim();
 }
 
 export class BuildRun {
   private cancelled = false;
   private child: Child | null = null;
+  private javaHome = "";
   private tiers = new Map<TierKey, TierResult>();
 
   constructor(
@@ -115,10 +133,13 @@ export class BuildRun {
     }
     const results = () => TIER_KEYS.map((t) => this.tiers.get(t)!);
 
+    const jdk = getProfileJdk(settings, profile);
     let javaVersion: string;
     try {
-      javaVersion = await verifyJava(settings);
-      opts.onLog?.(null, `JAVA_HOME=${settings.javaHome}`, "info");
+      if (!jdk) throw new Error("no JDK configured for this profile");
+      javaVersion = (await verifyJava(jdk.path, settings.mavenHome)).line;
+      this.javaHome = jdk.path;
+      opts.onLog?.(null, `JDK: ${jdk.name} (JAVA_HOME=${jdk.path})`, "info");
       opts.onLog?.(null, javaVersion, "info");
     } catch (e) {
       const reason = `JDK check failed: ${e instanceof Error ? e.message : String(e)}`;
@@ -161,9 +182,13 @@ export class BuildRun {
     log(`> ${command}`, "info");
 
     const errors: string[] = [];
-    const cmd = Command.create("mvn", args, { cwd, env: buildEnv(settings) });
-    const onLine = (stream: LogStream) => (line: string) => {
+    let crashed = false;
+    const cmd = Command.create("mvn", args, { cwd, env: buildEnv(this.javaHome, settings.mavenHome) });
+    const onLine = (stream: LogStream) => (raw: string) => {
+      // Windows output arrives with a trailing CR; strip it so logs are not double-spaced.
+      const line = raw.replace(/[\r\n]+$/, "");
       if (line.startsWith("[ERROR]")) errors.push(line);
+      if (isCrashLine(line)) crashed = true;
       log(line, stream);
     };
     cmd.stdout.on("data", onLine("stdout"));
@@ -183,6 +208,28 @@ export class BuildRun {
     });
     this.child = null;
 
+    const extras = async (): Promise<Partial<TierResult>> => {
+      const patch: Partial<TierResult> = {};
+      try {
+        const digest = await collectTierDigest(cwd);
+        if (digest.tests > 0) patch.digest = digest;
+      } catch (e) {
+        log(`Test report parsing failed: ${e instanceof Error ? e.message : String(e)}`, "info");
+      }
+      if (crashed) {
+        patch.crashed = true;
+        if (opts.runDir) {
+          try {
+            patch.crashFiles = await collectCrashFiles(cwd, opts.runDir, tier, startedAt);
+            log(`Forked VM crash detected; ${patch.crashFiles.length} crash file(s) collected.`, "info");
+          } catch (e) {
+            log(`Crash collection failed: ${e instanceof Error ? e.message : String(e)}`, "info");
+          }
+        }
+      }
+      return patch;
+    };
+
     if ("error" in outcome) {
       log(outcome.error, "info");
       finish("failed", { reason: outcome.error });
@@ -193,12 +240,13 @@ export class BuildRun {
       return false;
     }
     if (outcome.code === 0) {
-      finish("passed", { exitCode: 0 });
+      finish("passed", { exitCode: 0, ...(await extras()) });
       return true;
     }
     finish("failed", {
       exitCode: outcome.code,
       reason: failureReason(errors) ?? `mvn exited with code ${outcome.code}`,
+      ...(await extras()),
     });
     return false;
   }

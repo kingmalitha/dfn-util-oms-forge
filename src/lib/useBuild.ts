@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { LogStore } from "./logstore";
 import { RunRecorder } from "./runlog";
 import { createRun, verifyJava, type BuildRun, type RunResult, type TierResult, type TierSelection } from "./runner";
-import { getActiveProfile, loadSettings, saveSettings, TIER_KEYS, type Settings, type TierKey } from "./settings";
+import { getActiveProfile, getProfileJdk, loadSettings, saveSettings, TIER_KEYS, type Settings, type TierKey } from "./settings";
 import type { BuildMode } from "./maven";
 
 export interface StartOptions {
@@ -27,12 +27,15 @@ export function useBuild() {
     loadSettings().then(setSettings, (e) => setError(String(e)));
   }, []);
 
-  const javaHome = settings?.javaHome;
+  const activeProfile = settings ? getActiveProfile(settings) : undefined;
+  const activeJdk = settings && activeProfile ? getProfileJdk(settings, activeProfile) : undefined;
+  const javaHome = activeJdk?.path;
   const mavenHome = settings?.mavenHome;
   useEffect(() => {
     if (!settings) return;
-    verifyJava(settings).then(
-      (version) => setJava({ version }),
+    setJava(null);
+    verifyJava(javaHome ?? "", settings.mavenHome).then(
+      (v) => setJava({ version: v.version }),
       (e) => setJava({ error: e instanceof Error ? e.message : String(e) }),
     );
     // Re-check only when the JDK/Maven location changes.
@@ -69,6 +72,7 @@ export function useBuild() {
       }
       const run = createRun(settings, {
         ...o,
+        runDir: recorder.dir || undefined,
         onTier: (r) => {
           recorder.tier(r);
           setTiers((prev) => ({ ...prev, [r.tier]: r }));
@@ -96,5 +100,5 @@ export function useBuild() {
 
   const cancel = useCallback(() => void current.current?.cancel(), []);
 
-  return { settings, java, tiers, running, result, runDir, error, store, start, cancel, updateSettings, tierKeys: TIER_KEYS };
+  return { settings, java, jdk: activeJdk, tiers, running, result, runDir, error, store, start, cancel, updateSettings, tierKeys: TIER_KEYS };
 }

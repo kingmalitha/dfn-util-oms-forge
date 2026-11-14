@@ -11,9 +11,19 @@ export interface TierConfig {
   extraArgs: string;
 }
 
+export interface Jdk {
+  id: string;
+  /** Display name, e.g. "JDK 8". */
+  name: string;
+  /** JDK home folder (contains bin/java.exe). */
+  path: string;
+}
+
 export interface Profile {
   id: string;
   name: string;
+  /** Id of the JDK (from Settings.jdks) used for this profile's builds. */
+  jdkId: string;
   /** Workspace root containing the tier folders. */
   root: string;
   tiers: Record<TierKey, TierConfig>;
@@ -22,17 +32,24 @@ export interface Profile {
 export interface Settings {
   profiles: Profile[];
   activeProfileId: string;
-  /** JDK home used for JAVA_HOME and PATH at run time. */
-  javaHome: string;
+  /** Known JDKs; each profile selects one by id. */
+  jdks: Jdk[];
   /** Maven home (folder containing bin/mvn.cmd). */
   mavenHome: string;
   /** Continue with later tiers after a failed tier. */
   continueOnFailure: boolean;
 }
 
+export const DEFAULT_JDK: Jdk = {
+  id: "jdk8",
+  name: "JDK 8",
+  path: "C:\\Users\\malithab\\scoop\\apps\\openjdk8-redhat\\current",
+};
+
 export const SFC_PROFILE: Profile = {
   id: "sfc",
   name: "SFC",
+  jdkId: DEFAULT_JDK.id,
   root: "D:\\PROJECTS\\OMS\\WORKSPACES\\SFC",
   tiers: {
     core: { folder: "gbl_x_ntpoms", extraArgs: "" },
@@ -44,7 +61,7 @@ export const SFC_PROFILE: Profile = {
 export const DEFAULT_SETTINGS: Settings = {
   profiles: [SFC_PROFILE],
   activeProfileId: SFC_PROFILE.id,
-  javaHome: "C:\\Users\\malithab\\scoop\\apps\\openjdk8-redhat\\current",
+  jdks: [DEFAULT_JDK],
   mavenHome: "C:\\Program Files\\apache-maven-3.8.4",
   continueOnFailure: false,
 };
@@ -71,6 +88,7 @@ export function normalizeProfile(p: Partial<Profile>): Profile {
   return {
     id: p.id || crypto.randomUUID(),
     name: p.name ?? "",
+    jdkId: p.jdkId ?? "",
     root: p.root ?? "",
     tiers: {
       core: normalizeTier(p.tiers?.core),
@@ -80,31 +98,42 @@ export function normalizeProfile(p: Partial<Profile>): Profile {
   };
 }
 
-/** Fill gaps in stored data so older or hand-edited files still load. */
-export function normalizeSettings(raw: Partial<Settings> | undefined): Settings {
+function normalizeJdk(j: Partial<Jdk>): Jdk {
+  return { id: j.id || crypto.randomUUID(), name: j.name ?? "", path: j.path ?? "" };
+}
+
+type StoredSettings = Partial<Settings> & { javaHome?: string };
+
+/** Fill gaps in stored data and migrate the old global `javaHome` into a JDK entry. */
+export function normalizeSettings(raw: StoredSettings | undefined): Settings {
   const d = cloneDefaults();
   if (!raw) return d;
-  const profiles = Array.isArray(raw.profiles) && raw.profiles.length > 0
-    ? raw.profiles.map(normalizeProfile)
-    : d.profiles;
+  let jdks = Array.isArray(raw.jdks) ? raw.jdks.map(normalizeJdk) : [];
+  if (jdks.length === 0) {
+    // Migration: old settings had a single global javaHome.
+    jdks = raw.javaHome ? [{ ...DEFAULT_JDK, id: "migrated", name: "JDK", path: raw.javaHome }] : d.jdks;
+  }
+  const profiles = (Array.isArray(raw.profiles) && raw.profiles.length > 0 ? raw.profiles : d.profiles)
+    .map(normalizeProfile)
+    .map((p) => (jdks.some((j) => j.id === p.jdkId) ? p : { ...p, jdkId: jdks[0].id }));
   const activeProfileId = profiles.some((p) => p.id === raw.activeProfileId)
     ? (raw.activeProfileId as string)
     : profiles[0].id;
   return {
     profiles,
     activeProfileId,
-    javaHome: raw.javaHome ?? d.javaHome,
+    jdks,
     mavenHome: raw.mavenHome ?? d.mavenHome,
     continueOnFailure: raw.continueOnFailure ?? d.continueOnFailure,
   };
 }
 
-/** Load settings; seeds and persists defaults (SFC profile) on first run. */
+/** Load settings; seeds defaults on first run and persists migrated/normalized data. */
 export async function loadSettings(): Promise<Settings> {
   const store = await getStore();
-  const raw = await store.get<Partial<Settings>>(KEY);
+  const raw = await store.get<StoredSettings>(KEY);
   const settings = normalizeSettings(raw);
-  if (!raw) await saveSettings(settings);
+  if (!raw || JSON.stringify(raw) !== JSON.stringify(settings)) await saveSettings(settings);
   return settings;
 }
 
@@ -118,8 +147,17 @@ export function getActiveProfile(settings: Settings): Profile {
   return settings.profiles.find((p) => p.id === settings.activeProfileId) ?? settings.profiles[0];
 }
 
-export function newProfile(name = "New profile"): Profile {
-  return normalizeProfile({ name });
+export function newProfile(name = "New profile", jdkId = ""): Profile {
+  return normalizeProfile({ name, jdkId });
+}
+
+export function newJdk(name = "New JDK"): Jdk {
+  return normalizeJdk({ name });
+}
+
+/** JDK selected by a profile (falls back to the first JDK). */
+export function getProfileJdk(settings: Settings, profile: Profile): Jdk | undefined {
+  return settings.jdks.find((j) => j.id === profile.jdkId) ?? settings.jdks[0];
 }
 
 /** Absolute path of a tier folder: root + folder, using the root's separator. */
