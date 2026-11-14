@@ -1,4 +1,5 @@
 import { Play, Square } from "lucide-react";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -110,17 +111,23 @@ export function RunControls(p: Props) {
         )}
       </div>
 
-      <div className="flex basis-full flex-col gap-1">
-        <span className="field-label">Command (per tier, run in the tier folder)</span>
-        <div className="bg-secondary space-y-1 px-3 py-2.5 font-mono text-xs break-all select-text">
-          {(p.selectedTiers.length ? p.selectedTiers : p.tierKeys).map((k) => (
-            <div key={k} className="flex gap-2">
-              <span className="text-muted-foreground w-16 shrink-0 font-semibold">{k.toUpperCase()}</span>
-              <span>{p.previews[k]}</span>
+      <Accordion type="single" collapsible className="basis-full">
+        <AccordionItem value="commands">
+          <AccordionTrigger>
+            Commands ({(p.selectedTiers.length ? p.selectedTiers : p.tierKeys).length})
+          </AccordionTrigger>
+          <AccordionContent>
+            <div className="bg-secondary space-y-1 px-3 py-2.5 font-mono text-xs break-all select-text">
+              {(p.selectedTiers.length ? p.selectedTiers : p.tierKeys).map((k) => (
+                <div key={k} className="flex gap-2">
+                  <span className="text-muted-foreground w-16 shrink-0 font-semibold">{k.toUpperCase()}</span>
+                  <span>{p.previews[k]}</span>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      </div>
+          </AccordionContent>
+        </AccordionItem>
+      </Accordion>
     </div>
   );
 }

@@ -1,133 +1,149 @@
-# oms-builder — Plan
+# OMS Forge — Plan
 
-Desktop tool to build the DirectFN NewGen OMS three-tier Maven chain (Core → Country → Custom)
-with a modern UI. Brokerage-neutral: tier folders come from a workspace profile.
+OMS Forge (repo folder `oms-builder`) is a desktop tool that builds the DirectFN NewGen OMS three-tier Maven chain:
+Core → Country → Custom. It has a modern UI and is brokerage-neutral: tier folders come from a workspace profile.
 
 ## Background
 
-- The OMS workspace contains three separate Git repos, one per tier, linked by Maven parents
-  (resolved from the Maven repo, not sibling folders). A tier must be `mvn install`-ed before the tier above it.
+- The OMS workspace contains three separate Git repos, one per tier. They are linked by Maven parents, resolved
+  from the Maven repo rather than from sibling folders. A tier must be `mvn install`-ed before the tier above it.
   - SFC example (`D:\PROJECTS\OMS\WORKSPACES\SFC`):
     - Core: `gbl_x_ntpoms`
     - Country: `sa_x_ntpoms`
     - Custom: `sa_sfc_ntpoms`
-- Current manual flow (Git Bash): run `java8`, then in each tier:
-  - Unit: `mvn clean install -o`
-  - IT: `mvn clean install -PIntegrationTestL1 -o`
-  - Fast: `mvn clean install -DskipTests -o`
-- Country has a forked-VM crash during tests (cause unknown); the workaround is `-DforkCount=0`.
+- Manual flow (Git Bash): run `java8`, then in each tier run one of:
+  - `mvn clean install -o` (Unit)
+  - `mvn clean install -PIntegrationTestL1 -o` (IT)
+  - `mvn clean install -DskipTests -o` (Fast)
+- Country has a forked-VM crash during tests. The cause is unknown; the workaround is `-DforkCount=0`.
+- Known OMS-side issue (2026-11-14):
+  - Core `RMS` fails at `testCompile`, because the test mocks `OMSTransactionManagerWrapperBeanTestMock` and
+    `OMSCoreServicesWrapperBeanTestMock` lack the new `gtnIntlTrade*` methods.
+  - Fast mode (`-DskipTests`) still compiles tests, so it hits this too.
+  - It is not a tool bug.
 
-## Environment (confirmed 2026-11-13)
+## Environment (confirmed 2026-11-14)
 
 | Item | Value |
 |---|---|
-| JDK 8 | `C:\Users\malithab\scoop\apps\openjdk8-redhat\current` (1.8.0_342). The `java8` bash function sets `JAVA_HOME` and prepends `bin` to `PATH` |
+| JDK 8 | `C:\Users\malithab\scoop\apps\openjdk8-redhat\current` (1.8.0_342) |
 | Maven | `C:\Program Files\apache-maven-3.8.4` (`mvn.cmd`) |
-| Node / pnpm | Node 24.14.0, pnpm 12.4.1 (global) |
-| Rust | User installed it; not yet visible on PATH in the old session. Check `rustc -V`, `cargo -V` in a new terminal |
-| MSVC Build Tools | Installing (VS 2022 Build Tools, VCTools workload) |
+| Node / pnpm | Node 24.14.0, pnpm 12.4.1 |
+| Rust | rustc / cargo 1.100.0 (MSVC toolchain working) |
+| WiX | 3.14 (downloaded by `tauri build` for MSI) |
 
 ## Tech stack
 
-- **Tauri 2** desktop shell, with minimal Rust (plugin registration only, ~20 lines)
-- **React + TypeScript + Vite**, **Tailwind CSS**, **shadcn/ui**, dark mode
+- **Tauri 2**, with minimal Rust: plugin registration only.
+- **React 19 + TypeScript + Vite**, **Tailwind v4**, **shadcn/ui**:
+  - preset `b1oVxsfY`, style `radix-sera`, `cn` package
+  - flat monochrome near-black UI with square corners
 - Plugins:
-  - `@tauri-apps/plugin-shell`: run `mvn.cmd`, `git`, `taskkill`, and stream output. Scope the allowed commands in capabilities
-  - `@tauri-apps/plugin-fs`: reports, crash files, history
-  - `@tauri-apps/plugin-notification`
-  - `@tauri-apps/plugin-dialog`: folder pickers
-  - `@tauri-apps/plugin-store`: settings
-- Package manager: **pnpm**
-- All build logic lives in TypeScript (`src/lib/`)
+  - shell (scoped to `mvn.cmd`, `java`, `taskkill /PID n /T /F`, and read-only `git status|rev-parse|log|branch`)
+  - fs (read anywhere, write only under `$APPDATA`)
+  - dialog
+  - notification
+  - store
+- Identifier `com.msb.omsforge.app`, product "OMS Forge", publisher "MSB".
+- Installers: NSIS (per-user) and MSI, both unsigned. They are for personal use and shared with teammates on request.
+  Signing is not planned; if the tool spreads, Azure Trusted Signing is the preferred route.
 
-## v1 scope
+## v1: done (2026-11-14)
 
-1. **Tier chain with stop-on-failure.** A failed tier marks the rest **Skipped**. Optional "continue on failure" toggle, off by default.
-2. **Build modes:**
-   - Fast: `-DskipTests -o`
-   - Unit: `-o`
-   - IT: `-PIntegrationTestL1 -o`
-   - Custom: free-form arguments
-   - Every mode runs `clean install`
-3. **Tier selection:** all, from a given tier, or a single tier.
-4. **JDK control:** set `JAVA_HOME` and `PATH` per run, and verify `java -version` before starting.
-5. **Per-tier extra flags,** saved (e.g. Country `-DforkCount=0`).
-6. **Live log viewer:**
-   - streaming output
-   - ERROR/WARN highlighting
-   - search
-   - jump to first error
-   - auto-scroll toggle
-   - log file per tier per run
-7. **Stop/cancel:** kill the Maven process tree (`taskkill /PID <pid> /T /F`).
-8. **Run summary:** per tier, show status (Idle/Running/Passed/Failed/Skipped/Cancelled), duration and the `BUILD FAILURE` reason.
-9. **Workspace profiles:** name, root path, and Core/Country/Custom folder names (any brokerage).
-11. **Failed-test digest:** parse `target/surefire-reports` and `target/failsafe-reports` XML, and offer a "copy rerun command" action (`mvn -pl X test -Dtest=Y#m`).
-12. **Crash collector:**
-    - Detect `The forked VM terminated` or `There was an error in the forked process`.
-    - Gather `hs_err_pid*.log`, `*.dumpstream` and `*.dump` into the run folder.
-    - Show them in a crash panel.
+- [x] Tier chain with stop-on-failure and a "continue on failure" toggle
+- [x] Build modes, configurable in Settings → Build commands:
+  - base goals `clean install`
+  - modes: Fast `-DskipTests`, Unit, IT `-PIntegrationTestL1`
+  - an Offline `-o` toggle
+  - Custom args
+  - a live command preview
+  - always `-B`
+- [x] Tier selection: all, from a given tier, or a single tier
+- [x] JDK registry: named JDKs in Settings, each profile picks one, `java -version` is validated, and the header shows a JDK badge
+- [x] Per-tier absolute folder, label and extra args, chosen with folder pickers. Profiles are add/delete/activate.
+- [x] Live log viewer:
+  - virtualized, with batched updates
+  - ERROR/WARN highlighting, search, jump to first error, follow/auto-scroll
+  - per-tier tabs
+  - maximize
+- [x] Raw-byte output decoding, UTF-8 with a cp1252 fallback. A stream error never fails a tier; only the exit code does.
+- [x] Cancel via `taskkill /T /F`
+- [x] Run summary per tier: status, duration, reason, folder path (with copy), and the resolved commands (collapsible)
+- [x] Failed-test digest: surefire/failsafe XML, plus "copy rerun" (`cd /d "<tier>" && mvn -pl X ... -Dtest=C#m`)
+- [x] Crash collector: detects a forked VM crash and copies `hs_err`/`dumpstream`/`dump` files into `runs/<ts>/crash/<tier>/`
+- [x] Run persistence: `runs/<ts>/run.json` (with digest and crash files), `run.log`, and `<tier>.log`
+- [x] Rebrand to OMS Forge, with logo, icons and installers
 
-## Later (v1.x and beyond)
+## v2 roadmap (proposed, to be confirmed with the user)
 
-10. Git status per tier: branch, dirty state, ahead/behind `development_sfc`; warn on mismatched JIRA IDs across tiers
-13. Module-level runs (`-pl X -am`), with modules read from the POMs
-14. Single test runner
-15. Run history, with "rerun same"
-16. Desktop notification on finish
-17. Saved presets
-18. Smart build from `git diff`
-19. Parent-version check across tiers, and a warning about stale `~/.m2` artifacts
-20. Offline fallback (retry without `-o` on a missing artifact)
-21. Build-time trends chart
-22. Run queue/scheduler
-23. Artifact view (WAR/EAR files)
-24. Log/report zip export
-25. Pre-commit check preset
-26. Command palette (Ctrl+K)
-27. Light/dark theme toggle
+Ordered by value for daily use and by dependency. Each phase is a separate task.
 
-**Out of scope:** git commit/push, deployment/Ansible, database access.
+### Phase A: daily-driver basics
+
+1. **Desktop notification on finish.** Pass or fail with the duration. The plugin is already registered.
+2. **Run history.** A list of `runs/*/run.json` with status, mode, profile and duration. Open a past run's logs and
+   digest, and offer "Rerun same". This depends on run.json, which already exists.
+3. **Saved presets.** A preset is a named combo of profile, mode, selection and custom args, offered as one-click
+   buttons on the run screen.
+
+### Phase B: Git awareness (read-only git, already in capabilities)
+
+4. **Git status per tier,** shown on the tier cards:
+   - branch, dirty state, ahead/behind the base branch
+   - the base branch is a profile setting (SFC default `development_sfc`)
+   - a warning when the JIRA IDs in branch names differ across tiers
+5. **Parent-version check across tiers.** Read the POMs, check that each tier's parent version matches the installed
+   lower tier, and warn about stale `~/.m2` artifacts (compare timestamps).
+
+### Phase C: faster builds
+
+6. **Module-level runs.** Read modules from the POMs, then `-pl X -am` with a module picker per tier.
+7. **Single test runner:** pick a test class or method and run it, reusing the digest rerun logic.
+8. **Offline fallback:** if `-o` fails on a missing artifact, offer one-click retry online.
+9. **Smart build from `git diff`:** pick the changed modules and tiers automatically. This depends on 4 and 6.
+
+### Phase D: insight and polish
+
+10. Build-time trends chart, from run history.
+11. Log/report zip export for a run.
+12. Command palette (Ctrl+K).
+13. Artifact view: the WAR/EAR outputs per tier, with size and time.
+14. Run queue / scheduler.
+15. Pre-commit check preset.
+16. Light/dark theme toggle. Low priority: the UI is designed dark-first.
+
+**Out of scope:** git commit/push, deployment/Ansible, database access, code signing (for now).
 
 ## Run data layout
 
 ```
-%APPDATA%/oms-builder/          (or app data dir from Tauri)
-  settings.json                 profiles, JDK path, Maven path, per-tier flags
+%APPDATA%/com.msb.omsforge.app/
+  settings.json                 jdks, mavenHome, buildBase, offline, buildModes, profiles (tiers: path/label/extraArgs)
   runs/<yyyyMMdd-HHmmss>/
-    run.json                    mode, tiers, args, status, durations
-    core.log  country.log  custom.log
-    crash/                      collected hs_err / dumpstream files
+    run.json                    profile, mode, args, selection, javaVersion, status, tiers (path, digest, crashFiles)
+    run.log  core.log  country.log  custom.log
+    crash/<tier>/               collected hs_err / dumpstream files
 ```
 
 ## Project layout
 
 ```
-oms-builder/
-  src/
-    lib/runner.ts       tier chain, env (JAVA_HOME/PATH), spawn, stop-on-fail, cancel
-    lib/maven.ts        arg building per mode/tier
-    lib/reports.ts      surefire/failsafe XML parsing
-    lib/crash.ts        crash detection and collection
-    lib/settings.ts     profiles and persistence
-    components/         TierCard, RunPanel, LogViewer, TestDigest, CrashPanel, Settings
-  src-tauri/            Rust entry, plugin registration, capabilities/*.json
+src/
+  lib/settings.ts     settings model, seeded SFC profile, migrations, store persistence
+  lib/maven.ts        arg building from configured modes
+  lib/runner.ts       env (JAVA_HOME/PATH), java check, tier chain, spawn, stop-on-fail, cancel
+  lib/decode.ts       raw byte → line decoding (UTF-8, cp1252 fallback)
+  lib/logstore.ts     batched in-memory log buffer
+  lib/runlog.ts       run folder persistence
+  lib/reports.ts      surefire/failsafe parsing, rerun commands
+  lib/crash.ts        crash detection and collection
+  lib/useBuild.ts     React hook wiring the runner to the UI
+  components/         TierCard, RunControls, LogViewer, TestDigest, SettingsPage, PathText, status, ui/*
+src-tauri/            plugin registration, capabilities/default.json, icons (source.svg)
 ```
-
-## Build order
-
-1. Scaffold:
-   - `pnpm create tauri-app` (React + TS)
-   - Tailwind and shadcn/ui
-   - plugins and capabilities
-2. Settings and profiles, including a seeded SFC profile.
-3. Runner: spawn, stream, stop-on-fail, cancel. Test with Fast mode on Core.
-4. UI: dashboard (tier cards), run panel, log viewer.
-5. Test digest and crash collector.
-6. Package with `pnpm tauri build`, producing an MSI/NSIS installer.
 
 ## Open items
 
-- [ ] Rust visible in a new terminal (`rustc -V`, `cargo -V`, default toolchain `stable-x86_64-pc-windows-msvc`)
-- [ ] MSVC Build Tools installation finished
 - [ ] `git init` this folder (the user does all commits)
+- [ ] Smoke-test the installed (release) build
+- [ ] Rebuild the installers after the rebrand (`pnpm tauri build`)

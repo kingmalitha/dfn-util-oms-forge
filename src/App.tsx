@@ -64,7 +64,9 @@ function App() {
       <main className="mx-auto flex h-screen max-w-[1500px] flex-col gap-4 p-6">
         <header className="flex items-center gap-3">
           <div className="flex items-center gap-3">
-            <img src="/oms-forge-logo.svg" alt="" className="h-8 w-auto" />
+            <div className="flex size-9 shrink-0 items-center justify-center bg-[#e5e5e5] p-1">
+              <img src="/oms-forge-logo.svg" alt="" className="size-full object-contain" />
+            </div>
             <h1 className="text-sm font-bold tracking-[0.18em] uppercase">OMS Forge</h1>
           </div>
           <div className="bg-border mx-1 h-5 w-px" aria-hidden />

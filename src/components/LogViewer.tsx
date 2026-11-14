@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { AlertCircle, ChevronDown, ChevronUp, Search, Terminal } from "lucide-react";
+import { AlertCircle, ChevronDown, ChevronUp, Maximize2, Minimize2, Search, Terminal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -33,6 +33,7 @@ export function LogViewer({ store, tierKeys, tierLabels }: Props) {
   const [autoScroll, setAutoScroll] = useState(true);
   const [scrollTop, setScrollTop] = useState(0);
   const [height, setHeight] = useState(400);
+  const [maximized, setMaximized] = useState(false);
   const box = useRef<HTMLDivElement>(null);
 
   // `version` changes whenever the store has new lines; the arrays are mutated in place.
@@ -60,6 +61,13 @@ export function LogViewer({ store, tierKeys, tierLabels }: Props) {
     setHeight(el.clientHeight);
     return () => ro.disconnect();
   }, []);
+
+  useEffect(() => {
+    if (!maximized) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMaximized(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [maximized]);
 
   useEffect(() => {
     const el = box.current;
@@ -114,7 +122,13 @@ export function LogViewer({ store, tierKeys, tierLabels }: Props) {
   }
 
   return (
-    <section aria-label="Build log" className="bg-card flex min-h-40 flex-1 flex-col overflow-hidden border">
+    <section
+      aria-label="Build log"
+      className={cn(
+        "bg-card flex flex-col overflow-hidden border",
+        maximized ? "fixed inset-0 z-50" : "min-h-40 flex-1",
+      )}
+    >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-5 py-3">
         <h2 className="panel-title">Build log</h2>
         <Tabs value={tab} onValueChange={(v) => setTab(v as "all" | TierKey)}>
@@ -159,6 +173,16 @@ export function LogViewer({ store, tierKeys, tierLabels }: Props) {
             <Switch checked={autoScroll} onCheckedChange={setAutoScroll} aria-label="Auto-scroll" />
             Follow
           </label>
+          <Button
+            size="icon"
+            variant="outline"
+            className="size-8"
+            onClick={() => setMaximized((m) => !m)}
+            aria-label={maximized ? "Restore log (Esc)" : "Maximize log"}
+            title={maximized ? "Restore (Esc)" : "Maximize"}
+          >
+            {maximized ? <Minimize2 /> : <Maximize2 />}
+          </Button>
         </div>
       </div>
       <div

@@ -10,7 +10,7 @@ import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { buildMavenArgs, formatCommand } from "@/lib/maven";
 import { verifyJava } from "@/lib/runner";
-import { TIER_KEYS, basename, newJdk, newProfile, type Jdk, type Profile, type Settings } from "@/lib/settings";
+import { TIER_KEYS, basename, newJdk, newProfile, tierRole, type Jdk, type Profile, type Settings } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 
 type JdkCheck = { busy?: boolean; version?: string; line?: string; error?: string };
@@ -167,8 +167,8 @@ export function SettingsPage({ settings, onSave }: Props) {
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto pr-1 pb-4">
-        <TabsContent value="jdks" className="mx-auto max-w-4xl">
+      <div className="min-h-0 flex-1 overflow-auto pb-4">
+        <TabsContent value="jdks">
           <SectionHead
             title="JDKs"
             desc="Java installations available to builds. Each profile picks one; JAVA_HOME and PATH are set per run."
@@ -221,7 +221,7 @@ export function SettingsPage({ settings, onSave }: Props) {
           </div>
         </TabsContent>
 
-        <TabsContent value="maven" className="mx-auto max-w-4xl">
+        <TabsContent value="maven">
           <SectionHead title="Maven" desc="The Maven installation used for every tier." />
           <div className="bg-card border p-5">
             <Field label="Maven home" hint="The folder that contains bin/mvn.cmd.">
@@ -230,7 +230,7 @@ export function SettingsPage({ settings, onSave }: Props) {
           </div>
         </TabsContent>
 
-        <TabsContent value="commands" className="mx-auto max-w-4xl">
+        <TabsContent value="commands">
           <SectionHead
             title="Build commands"
             desc="Every build runs mvn -B, the base goals, the mode's arguments, -o if offline, then the tier's extra args. Custom mode (free-form args on the run screen) is always available."
@@ -295,7 +295,7 @@ export function SettingsPage({ settings, onSave }: Props) {
           </div>
         </TabsContent>
 
-        <TabsContent value="profiles" className="mx-auto max-w-4xl">
+        <TabsContent value="profiles">
           <SectionHead
             title="Profiles"
             desc="A profile points at the three tier folders (built in this order) and the JDK to build with."
@@ -352,9 +352,9 @@ export function SettingsPage({ settings, onSave }: Props) {
                   </div>
                   <Separator className="my-4" />
                   <div className="space-y-4">
-                    {TIER_KEYS.map((k, i) => (
+                    {TIER_KEYS.map((k) => (
                       <div key={k} className="grid grid-cols-1 gap-3 lg:grid-cols-[1.6fr_1fr]">
-                        <Field label={`Tier ${i + 1} folder`}>
+                        <Field label={`${tierRole(k)} folder`}>
                           <PathInput
                             value={p.tiers[k].path}
                             onChange={(v) => setProfile(p.id, (x) => void (x.tiers[k].path = v))}
@@ -362,10 +362,10 @@ export function SettingsPage({ settings, onSave }: Props) {
                           />
                         </Field>
                         <div className="grid grid-cols-2 gap-3">
-                          <Field label="Label" hint="Optional">
+                          <Field label="Label">
                             <Input
                               value={p.tiers[k].label}
-                              placeholder={basename(p.tiers[k].path) || "Folder name"}
+                              placeholder={basename(p.tiers[k].path) || "Optional label"}
                               onChange={(e) => setProfile(p.id, (x) => void (x.tiers[k].label = e.target.value))}
                             />
                           </Field>
