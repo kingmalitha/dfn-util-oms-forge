@@ -1,15 +1,21 @@
 import { useEffect, useState } from "react";
+import { ArrowLeft, ChevronRight, Coffee, FolderOpen, Hammer, Settings as SettingsIcon } from "lucide-react";
 import { TierCard } from "@/components/TierCard";
 import { RunControls } from "@/components/RunControls";
 import { LogViewer } from "@/components/LogViewer";
 import { TestDigest } from "@/components/TestDigest";
 import { SettingsPage } from "@/components/SettingsPage";
+import { CopyButton } from "@/components/PathText";
+import { StatusBadge } from "@/components/status";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Settings as SettingsIcon } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { useBuild } from "@/lib/useBuild";
 import { selectedTiers, type TierSelection } from "@/lib/runner";
-import { getActiveProfile, type TierKey } from "@/lib/settings";
+import { getActiveProfile, tierLabel, tierPath, type TierKey } from "@/lib/settings";
 import type { BuildMode } from "@/lib/maven";
+import { cn } from "@/lib/utils";
 
 function App() {
   const b = useBuild();
@@ -29,85 +35,156 @@ function App() {
     return <main className="text-muted-foreground p-6 text-sm">{b.error || "Loading settings..."}</main>;
   }
   const profile = getActiveProfile(b.settings);
-  // Tier labels come from profile data (folder names), never hard-coded.
-  const tierLabels = Object.fromEntries(
-    b.tierKeys.map((k) => [k, profile.tiers[k].folder || k]),
-  ) as Record<TierKey, string>;
+  // Labels and paths come from profile data, never hard-coded.
+  const tierLabels = Object.fromEntries(b.tierKeys.map((k) => [k, tierLabel(profile, k)])) as Record<TierKey, string>;
+  const tierPaths = Object.fromEntries(b.tierKeys.map((k) => [k, tierPath(profile, k)])) as Record<TierKey, string>;
   const selected = selectedTiers(selection);
+  const noFolders = b.tierKeys.every((k) => !tierPaths[k]);
+  const inSettings = page === "settings";
+
+  const javaBadge = b.java?.error ? (
+    <Badge variant="danger" title={b.java.error} className="font-mono">
+      <Coffee /> {b.jdk?.name ?? "No JDK"}: check failed
+    </Badge>
+  ) : (
+    <Badge variant="neutral" title="JDK used by this profile (details in Settings)" className="font-mono">
+      <Coffee /> {b.jdk?.name ?? "No JDK"} {b.java ? b.java.version : "checking..."}
+    </Badge>
+  );
 
   return (
-    <main className="flex h-screen flex-col gap-3 p-4">
-      <header className="flex items-baseline gap-3">
-        <h1 className="text-lg font-semibold">OMS Builder</h1>
-        <span className="text-muted-foreground text-sm">{profile.name}</span>
-        <span
-          className={`ml-auto rounded-full px-2 py-0.5 font-mono text-xs ${b.java?.error ? "bg-red-500/20 text-red-300" : "bg-muted text-muted-foreground"}`}
-          title={b.java?.error ?? "JDK used by this profile (details in Settings)"}
-        >
-          {b.jdk?.name ?? "No JDK"}: {b.java ? (b.java.version ?? "check failed") : "checking..."}
-        </span>
-        <Button
-          size="sm"
-          variant={page === "settings" ? "secondary" : "ghost"}
-          disabled={b.running}
-          onClick={() => setPage(page === "settings" ? "dashboard" : "settings")}
-        >
-          <SettingsIcon /> Settings
-        </Button>
-      </header>
+    <TooltipProvider>
+      <main className="mx-auto flex h-screen max-w-[1500px] flex-col gap-3 p-4">
+        <header className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="bg-brand-strong grid size-8 place-items-center rounded-lg text-white shadow-sm">
+              <Hammer className="size-4" />
+            </span>
+            <h1 className="text-base font-semibold tracking-tight">OMS Builder</h1>
+          </div>
+          <div className="bg-border mx-1 h-5 w-px" aria-hidden />
+          <Select
+            value={profile.id}
+            onValueChange={(v) => void b.updateSettings({ activeProfileId: v })}
+            disabled={b.running || inSettings}
+          >
+            <SelectTrigger aria-label="Active profile" className="h-8 min-w-36 font-medium">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {b.settings.profiles.map((p) => (
+                <SelectItem key={p.id} value={p.id}>
+                  {p.name || "(unnamed)"}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <div className="ml-auto flex items-center gap-2">
+            {javaBadge}
+            <Button
+              size="sm"
+              variant={inSettings ? "secondary" : "ghost"}
+              disabled={b.running}
+              onClick={() => setPage(inSettings ? "dashboard" : "settings")}
+            >
+              {inSettings ? <ArrowLeft /> : <SettingsIcon />}
+              {inSettings ? "Back to builds" : "Settings"}
+            </Button>
+          </div>
+        </header>
 
-      {page === "settings" ? (
-        <SettingsPage key={JSON.stringify(b.settings)} settings={b.settings} onSave={b.updateSettings} />
-      ) : (
-        <>
-      <div className="flex gap-3">
-        {b.tierKeys.map((k) => (
-          <TierCard
-            key={k}
-            label={tierLabels[k]}
-            folder={profile.tiers[k].folder}
-            selected={selected.includes(k)}
-            result={b.tiers[k]}
-            now={now}
-          />
-        ))}
-      </div>
+        {inSettings ? (
+          <SettingsPage key={JSON.stringify(b.settings)} settings={b.settings} onSave={b.updateSettings} />
+        ) : (
+          <>
+            {noFolders && (
+              <div className="bg-warning/10 border-warning/30 text-warning flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-sm">
+                <FolderOpen className="size-4 shrink-0" />
+                <span className="flex-1">No tier folders are set for this profile. Choose them in Settings before running a build.</span>
+                <Button size="sm" variant="outline" onClick={() => setPage("settings")}>
+                  Open settings
+                </Button>
+              </div>
+            )}
 
-      <RunControls
-        tierKeys={b.tierKeys}
-        tierLabels={tierLabels}
-        mode={mode}
-        onMode={setMode}
-        customArgs={customArgs}
-        onCustomArgs={setCustomArgs}
-        selection={selection}
-        onSelection={setSelection}
-        continueOnFailure={b.settings.continueOnFailure}
-        onContinueOnFailure={(v) => void b.updateSettings({ continueOnFailure: v })}
-        running={b.running}
-        onStart={() => void b.start({ mode, customArgs, selection })}
-        onStop={b.cancel}
-      />
+            {/* Tier chain: the build order, with connectors that take the upstream tier's state. */}
+            <div className="flex items-stretch gap-0" role="list" aria-label="Tier build order">
+              {b.tierKeys.map((k, i) => {
+                const upstream = i > 0 ? b.tiers[b.tierKeys[i - 1]]?.status : undefined;
+                return (
+                  <div key={k} role="listitem" className="flex min-w-0 flex-1 items-stretch">
+                    {i > 0 && (
+                      <div className="flex w-9 shrink-0 items-center justify-center" aria-hidden>
+                        <div
+                          className={cn(
+                            "h-0.5 flex-1 rounded-full transition-colors",
+                            upstream === "passed" ? "bg-success/70" : upstream === "failed" ? "bg-danger/60" : "bg-border",
+                          )}
+                        />
+                        <ChevronRight
+                          className={cn(
+                            "-ml-1 size-4 shrink-0",
+                            upstream === "passed" ? "text-success" : upstream === "failed" ? "text-danger" : "text-muted-foreground",
+                          )}
+                        />
+                      </div>
+                    )}
+                    <TierCard
+                      label={tierLabels[k]}
+                      path={tierPaths[k]}
+                      step={i + 1}
+                      selected={selected.includes(k)}
+                      result={b.tiers[k]}
+                      now={now}
+                    />
+                  </div>
+                );
+              })}
+            </div>
 
-      {b.error && <div className="text-sm text-red-300">{b.error}</div>}
-      {b.result && (
-        <div className="text-muted-foreground text-xs">
-          Run {b.result.status}.
-          {b.runDir && (
-            <>
-              {" "}
-              Logs: <span className="font-mono">{b.runDir}</span>
-            </>
-          )}
-        </div>
-      )}
+            <RunControls
+              tierKeys={b.tierKeys}
+              tierLabels={tierLabels}
+              mode={mode}
+              onMode={setMode}
+              customArgs={customArgs}
+              onCustomArgs={setCustomArgs}
+              selection={selection}
+              onSelection={setSelection}
+              continueOnFailure={b.settings.continueOnFailure}
+              onContinueOnFailure={(v) => void b.updateSettings({ continueOnFailure: v })}
+              running={b.running}
+              onStart={() => void b.start({ mode, customArgs, selection })}
+              onStop={b.cancel}
+            />
 
-      <TestDigest tiers={b.tiers} tierKeys={b.tierKeys} tierLabels={tierLabels} />
+            {b.error && (
+              <div role="alert" className="bg-danger/10 border-danger/30 text-danger rounded-xl border px-3.5 py-2 text-sm">
+                {b.error}
+              </div>
+            )}
+            {b.result && (
+              <div className="text-muted-foreground flex items-center gap-2 text-xs">
+                <StatusBadge status={b.result.status} />
+                {b.runDir && (
+                  <>
+                    <span>Logs saved to</span>
+                    <span className="min-w-0 truncate font-mono" title={b.runDir}>
+                      {b.runDir}
+                    </span>
+                    <CopyButton text={b.runDir} label="Copy run folder path" />
+                  </>
+                )}
+              </div>
+            )}
 
-      <LogViewer store={b.store} tierKeys={b.tierKeys} tierLabels={tierLabels} />
-        </>
-      )}
-    </main>
+            <TestDigest tiers={b.tiers} tierKeys={b.tierKeys} tierLabels={tierLabels} tierPaths={tierPaths} />
+
+            <LogViewer store={b.store} tierKeys={b.tierKeys} tierLabels={tierLabels} />
+          </>
+        )}
+      </main>
+    </TooltipProvider>
   );
 }
 

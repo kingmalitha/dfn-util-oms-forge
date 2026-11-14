@@ -3,6 +3,7 @@ import { exists } from "@tauri-apps/plugin-fs";
 import { TIER_KEYS, getActiveProfile, getProfileJdk, tierPath, type Settings, type TierKey } from "./settings";
 import { collectTierDigest, type ReportDigest } from "./reports";
 import { collectCrashFiles, isCrashLine, type CrashFile } from "./crash";
+import { LineDecoder, decodeBytes } from "./decode";
 import { buildMavenArgs, type BuildMode } from "./maven";
 
 export type TierStatus = "idle" | "running" | "passed" | "failed" | "skipped" | "cancelled";
@@ -22,6 +23,8 @@ export interface TierResult {
   exitCode?: number | null;
   /** Short failure reason (Maven's failed goal, or a spawn/preflight error). */
   reason?: string;
+  /** Absolute tier folder the command ran in. */
+  path?: string;
   /** The command line that was run, for display. */
   command?: string;
   /** Failed-test digest parsed from surefire/failsafe reports (after the tier ran). */
@@ -82,10 +85,16 @@ export function parseJavaVersion(line: string): string {
 /** Run `java -version` with a JDK; returns the first line and the parsed version. Throws if it fails. */
 export async function verifyJava(javaHome: string, mavenHome: string): Promise<{ line: string; version: string }> {
   if (!javaHome.trim()) throw new Error("JDK path is empty");
-  const out = await Command.create("java", ["-version"], { env: buildEnv(javaHome, mavenHome) }).execute();
-  if (out.code !== 0) throw new Error(`java -version exited with ${out.code}: ${out.stderr || out.stdout}`);
+  // Raw bytes: decode ourselves so non-UTF-8 output cannot make the plugin throw.
+  const out = await Command.create("java", ["-version"], {
+    env: buildEnv(javaHome, mavenHome),
+    encoding: "raw",
+  }).execute();
+  const stderr = decodeBytes(out.stderr);
+  const stdout = decodeBytes(out.stdout);
+  if (out.code !== 0) throw new Error(`java -version exited with ${out.code}: ${stderr || stdout}`);
   // java prints its version on stderr.
-  const text = (out.stderr || out.stdout).trim();
+  const text = (stderr || stdout).trim();
   const line = (text.split(/\r?\n/)[0] ?? text).trim();
   return { line, version: parseJavaVersion(line) };
 }
@@ -167,7 +176,7 @@ export class BuildRun {
     const args = buildMavenArgs(opts.mode, extraArgs, opts.customArgs);
     const command = `mvn ${args.join(" ")}`;
     const startedAt = Date.now();
-    this.update(tier, { status: "running", startedAt, command });
+    this.update(tier, { status: "running", startedAt, command, path: cwd });
     const log = (line: string, stream: LogStream) => opts.onLog?.(tier, line, stream);
     const finish = (status: TierStatus, patch: Partial<TierResult> = {}) =>
       this.update(tier, { status, durationMs: Date.now() - startedAt, ...patch });
@@ -183,20 +192,31 @@ export class BuildRun {
 
     const errors: string[] = [];
     let crashed = false;
-    const cmd = Command.create("mvn", args, { cwd, env: buildEnv(this.javaHome, settings.mavenHome) });
-    const onLine = (stream: LogStream) => (raw: string) => {
-      // Windows output arrives with a trailing CR; strip it so logs are not double-spaced.
-      const line = raw.replace(/[\r\n]+$/, "");
+    // Raw bytes: Maven/surefire may emit non-UTF-8 (cp1252) output, which the plugin's own
+    // UTF-8 decoding rejects. LineDecoder splits lines on bytes and decodes each one leniently.
+    const cmd = Command.create("mvn", args, {
+      cwd,
+      env: buildEnv(this.javaHome, settings.mavenHome),
+      encoding: "raw",
+    });
+    const onLine = (stream: LogStream) => (line: string) => {
       if (line.startsWith("[ERROR]")) errors.push(line);
       if (isCrashLine(line)) crashed = true;
       log(line, stream);
     };
-    cmd.stdout.on("data", onLine("stdout"));
-    cmd.stderr.on("data", onLine("stderr"));
+    const out = new LineDecoder(onLine("stdout"));
+    const err = new LineDecoder(onLine("stderr"));
+    cmd.stdout.on("data", (c) => out.push(c));
+    cmd.stderr.on("data", (c) => err.push(c));
 
     const outcome = await new Promise<{ code: number | null } | { error: string }>((resolve) => {
-      cmd.on("close", ({ code }) => resolve({ code }));
-      cmd.on("error", (error) => resolve({ error }));
+      cmd.on("close", ({ code }) => {
+        out.flush();
+        err.flush();
+        resolve({ code });
+      });
+      // Stream/IO errors do not decide the tier: only close (exit code) does. Maven may still be running.
+      cmd.on("error", (e) => log(`Process stream error (build continues): ${String(e)}`, "info"));
       cmd.spawn().then(
         (child) => {
           this.child = child;

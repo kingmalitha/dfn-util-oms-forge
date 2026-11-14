@@ -99,11 +99,12 @@ export async function collectTierDigest(tierDir: string): Promise<ReportDigest> 
 }
 
 /** `mvn -pl <module> test -Dtest=Class#method` for one failed test (failsafe uses verify/-Dit.test). */
-export function rerunCommand(t: FailedTest): string {
+export function rerunCommand(t: FailedTest, tierDir?: string): string {
+  const cd = tierDir ? `cd /d "${tierDir}" && ` : "";
   const pl = t.module ? `-pl ${t.module} ` : "";
   const simple = t.className.split(".").pop() ?? t.className;
   if (t.source === "failsafe") {
-    return `mvn ${pl}verify -PIntegrationTestL1 -o -Dit.test=${simple}#${t.method}`;
+    return `${cd}mvn ${pl}verify -PIntegrationTestL1 -o -Dit.test=${simple}#${t.method}`;
   }
-  return `mvn ${pl}test -o -Dtest=${simple}#${t.method}`;
+  return `${cd}mvn ${pl}test -o -Dtest=${simple}#${t.method}`;
 }

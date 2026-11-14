@@ -5,8 +5,10 @@ export const TIER_KEYS = ["core", "country", "custom"] as const;
 export type TierKey = (typeof TIER_KEYS)[number];
 
 export interface TierConfig {
-  /** Folder name under the profile root (e.g. the Maven project folder). */
-  folder: string;
+  /** Absolute path of the tier's Maven project folder. */
+  path: string;
+  /** Optional display label; empty means "use the folder's basename". */
+  label: string;
   /** Extra Maven arguments always appended for this tier (e.g. "-DforkCount=0"). */
   extraArgs: string;
 }
@@ -24,8 +26,6 @@ export interface Profile {
   name: string;
   /** Id of the JDK (from Settings.jdks) used for this profile's builds. */
   jdkId: string;
-  /** Workspace root containing the tier folders. */
-  root: string;
   tiers: Record<TierKey, TierConfig>;
 }
 
@@ -50,11 +50,10 @@ export const SFC_PROFILE: Profile = {
   id: "sfc",
   name: "SFC",
   jdkId: DEFAULT_JDK.id,
-  root: "D:\\PROJECTS\\OMS\\WORKSPACES\\SFC",
   tiers: {
-    core: { folder: "gbl_x_ntpoms", extraArgs: "" },
-    country: { folder: "sa_x_ntpoms", extraArgs: "-DforkCount=0" },
-    custom: { folder: "sa_sfc_ntpoms", extraArgs: "" },
+    core: { path: "D:\\PROJECTS\\OMS\\WORKSPACES\\SFC\\gbl_x_ntpoms", label: "", extraArgs: "" },
+    country: { path: "D:\\PROJECTS\\OMS\\WORKSPACES\\SFC\\sa_x_ntpoms", label: "", extraArgs: "-DforkCount=0" },
+    custom: { path: "D:\\PROJECTS\\OMS\\WORKSPACES\\SFC\\sa_sfc_ntpoms", label: "", extraArgs: "" },
   },
 };
 
@@ -80,20 +79,32 @@ function cloneDefaults(): Settings {
   return structuredClone(DEFAULT_SETTINGS);
 }
 
-function normalizeTier(t: Partial<TierConfig> | undefined): TierConfig {
-  return { folder: t?.folder ?? "", extraArgs: t?.extraArgs ?? "" };
+/** Old stored shape: a tier `folder` name under a profile `root`. */
+type StoredTier = Partial<TierConfig> & { folder?: string };
+type StoredProfile = Omit<Partial<Profile>, "tiers"> & { root?: string; tiers?: Partial<Record<TierKey, StoredTier>> };
+
+/** Join a root and a folder name using the root's separator. */
+function joinPath(root: string, folder: string): string {
+  const sep = root.includes("/") && !root.includes("\\") ? "/" : "\\";
+  return `${root.replace(/[\\/]+$/, "")}${sep}${folder}`;
 }
 
-export function normalizeProfile(p: Partial<Profile>): Profile {
+function normalizeTier(t: StoredTier | undefined, root: string): TierConfig {
+  // Migration: path = root + folder.
+  const path = t?.path ?? (t?.folder ? (root ? joinPath(root, t.folder) : t.folder) : "");
+  return { path, label: t?.label ?? "", extraArgs: t?.extraArgs ?? "" };
+}
+
+export function normalizeProfile(p: StoredProfile): Profile {
+  const root = p.root ?? "";
   return {
     id: p.id || crypto.randomUUID(),
     name: p.name ?? "",
     jdkId: p.jdkId ?? "",
-    root: p.root ?? "",
     tiers: {
-      core: normalizeTier(p.tiers?.core),
-      country: normalizeTier(p.tiers?.country),
-      custom: normalizeTier(p.tiers?.custom),
+      core: normalizeTier(p.tiers?.core, root),
+      country: normalizeTier(p.tiers?.country, root),
+      custom: normalizeTier(p.tiers?.custom, root),
     },
   };
 }
@@ -102,7 +113,7 @@ function normalizeJdk(j: Partial<Jdk>): Jdk {
   return { id: j.id || crypto.randomUUID(), name: j.name ?? "", path: j.path ?? "" };
 }
 
-type StoredSettings = Partial<Settings> & { javaHome?: string };
+type StoredSettings = Omit<Partial<Settings>, "profiles"> & { javaHome?: string; profiles?: StoredProfile[] };
 
 /** Fill gaps in stored data and migrate the old global `javaHome` into a JDK entry. */
 export function normalizeSettings(raw: StoredSettings | undefined): Settings {
@@ -160,8 +171,18 @@ export function getProfileJdk(settings: Settings, profile: Profile): Jdk | undef
   return settings.jdks.find((j) => j.id === profile.jdkId) ?? settings.jdks[0];
 }
 
-/** Absolute path of a tier folder: root + folder, using the root's separator. */
+/** Absolute path of a tier folder. */
 export function tierPath(profile: Profile, key: TierKey): string {
-  const sep = profile.root.includes("/") && !profile.root.includes("\\") ? "/" : "\\";
-  return `${profile.root.replace(/[\\/]+$/, "")}${sep}${profile.tiers[key].folder}`;
+  return profile.tiers[key].path;
+}
+
+/** Last path segment of a folder path. */
+export function basename(p: string): string {
+  return p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
+}
+
+/** Display label for a tier: the user's label, else the folder's basename, else the tier key. */
+export function tierLabel(profile: Profile, key: TierKey): string {
+  const t = profile.tiers[key];
+  return t.label.trim() || basename(t.path) || key;
 }

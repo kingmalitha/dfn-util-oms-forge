@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronDown, ChevronUp, AlertCircle } from "lucide-react";
+import { AlertCircle, ChevronDown, ChevronUp, Search, Terminal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { lineLevel, type LogLine, type LogStore } from "@/lib/logstore";
 import type { TierKey } from "@/lib/settings";
 import { cn } from "@/lib/utils";
@@ -10,9 +12,9 @@ const ROW = 18;
 const OVERSCAN = 20;
 
 const LEVEL_CLASS = {
-  error: "text-red-400",
-  warn: "text-amber-300",
-  info: "text-sky-300",
+  error: "text-danger",
+  warn: "text-warning",
+  info: "text-brand",
   plain: "text-foreground/80",
 } as const;
 
@@ -101,8 +103,8 @@ export function LogViewer({ store, tierKeys, tierLabels }: Props) {
         className={cn(
           "absolute left-0 min-w-full px-3 whitespace-pre",
           LEVEL_CLASS[lineLevel(l)],
-          matchSet.has(i) && "bg-yellow-500/15",
-          i === currentMatch && "bg-yellow-500/40",
+          matchSet.has(i) && "bg-warning/15",
+          i === currentMatch && "bg-warning/35",
         )}
         style={{ top: i * ROW, height: ROW, lineHeight: `${ROW}px` }}
       >
@@ -112,58 +114,75 @@ export function LogViewer({ store, tierKeys, tierLabels }: Props) {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex gap-1">
-          {(["all", ...tierKeys] as const).map((k) => (
-            <Button key={k} size="sm" variant={tab === k ? "secondary" : "ghost"} onClick={() => setTab(k)}>
-              {k === "all" ? "All" : tierLabels[k]}
-            </Button>
-          ))}
-        </div>
-        <div className="ml-auto flex items-center gap-2">
-          <Input
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setMatchPos(0);
-            }}
-            onKeyDown={(e) => e.key === "Enter" && step(e.shiftKey ? -1 : 1)}
-            placeholder="Search log"
-            className="h-8 w-48"
-          />
-          <span className="text-muted-foreground w-16 text-xs tabular-nums">
+    <section aria-label="Build log" className="bg-card flex min-h-40 flex-1 flex-col overflow-hidden rounded-xl border shadow-sm">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2">
+        <Tabs value={tab} onValueChange={(v) => setTab(v as "all" | TierKey)}>
+          <TabsList aria-label="Log source">
+            {(["all", ...tierKeys] as const).map((k) => (
+              <TabsTrigger key={k} value={k} className="max-w-36">
+                <span className="truncate">{k === "all" ? "All" : tierLabels[k]}</span>
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2" />
+            <Input
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setMatchPos(0);
+              }}
+              onKeyDown={(e) => e.key === "Enter" && step(e.shiftKey ? -1 : 1)}
+              placeholder="Search log (Enter, Shift+Enter)"
+              aria-label="Search log"
+              className="h-8 w-56 pl-7 text-xs"
+            />
+          </div>
+          <span className="text-muted-foreground min-w-10 text-xs tabular-nums" aria-live="polite">
             {q ? `${matches.length ? Math.min(matchPos, matches.length - 1) + 1 : 0}/${matches.length}` : ""}
           </span>
-          <Button size="icon" variant="ghost" className="size-8" onClick={() => step(-1)} title="Previous match">
-            <ChevronUp />
+          <div className="flex">
+            <Button size="icon" variant="ghost" className="size-8" onClick={() => step(-1)} aria-label="Previous match" title="Previous match">
+              <ChevronUp />
+            </Button>
+            <Button size="icon" variant="ghost" className="size-8" onClick={() => step(1)} aria-label="Next match" title="Next match">
+              <ChevronDown />
+            </Button>
+          </div>
+          <Button size="sm" variant="outline" onClick={jumpFirstError} title="Jump to the first [ERROR] line">
+            <AlertCircle className="text-danger" /> First error
           </Button>
-          <Button size="icon" variant="ghost" className="size-8" onClick={() => step(1)} title="Next match">
-            <ChevronDown />
-          </Button>
-          <Button size="sm" variant="outline" onClick={jumpFirstError} title="Jump to first [ERROR] line">
-            <AlertCircle /> First error
-          </Button>
-          <label className="text-muted-foreground flex items-center gap-1.5 text-xs">
-            <input type="checkbox" checked={autoScroll} onChange={(e) => setAutoScroll(e.target.checked)} />
-            Auto-scroll
+          <label className="text-muted-foreground flex items-center gap-2 text-xs">
+            <Switch checked={autoScroll} onCheckedChange={setAutoScroll} aria-label="Auto-scroll" />
+            Follow
           </label>
         </div>
       </div>
       <div
         ref={box}
         onScroll={onScroll}
-        className="bg-background relative min-h-0 flex-1 overflow-auto rounded-md border font-mono text-xs"
+        tabIndex={0}
+        aria-label="Log output"
+        className="bg-log focus-visible:ring-ring/50 relative min-h-0 flex-1 overflow-auto font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset"
       >
-        <div className="relative" style={{ height: lines.length * ROW }}>
-          {rows}
-        </div>
+        {lines.length === 0 ? (
+          <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-2 p-6 text-center font-sans text-sm">
+            <Terminal className="size-6 opacity-60" />
+            <div>Maven output appears here once you run a build.</div>
+          </div>
+        ) : (
+          <div className="relative" style={{ height: lines.length * ROW }}>
+            {rows}
+          </div>
+        )}
       </div>
-      <div className="text-muted-foreground text-xs">
+      <div className="text-muted-foreground border-t px-3 py-1.5 text-xs tabular-nums">
         {lines.length.toLocaleString()} lines
         {store.dropped > 0 &&
           ` (oldest ${store.dropped.toLocaleString()} dropped from view; the full log is saved in the run folder)`}
       </div>
-    </div>
+    </section>
   );
 }

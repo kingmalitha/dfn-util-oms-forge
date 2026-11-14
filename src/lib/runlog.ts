@@ -83,7 +83,24 @@ export class RunRecorder {
   }
 
   private async writeJson(status: string): Promise<void> {
-    const ordered = TIER_KEYS.map((k) => this.tiers.find((t) => t.tier === k)).filter(Boolean);
+    const ordered = TIER_KEYS.map((k) => this.tiers.find((t) => t.tier === k))
+      .filter((t): t is TierResult => !!t)
+      // Persist the digest as a summary (counts + failed test ids), not full traces.
+      .map(({ digest, ...rest }) => ({
+        ...rest,
+        digest: digest && {
+          tests: digest.tests,
+          failures: digest.failures,
+          errors: digest.errors,
+          skipped: digest.skipped,
+          failed: digest.failed.map((f) => ({
+            id: `${f.className}#${f.method}`,
+            module: f.module,
+            kind: f.kind,
+            source: f.source,
+          })),
+        },
+      }));
     const json = {
       ...this.meta,
       status,
