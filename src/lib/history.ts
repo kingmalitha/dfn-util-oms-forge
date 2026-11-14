@@ -1,0 +1,156 @@
+import { appDataDir, join } from "@tauri-apps/api/path";
+import { exists, readDir, readTextFile, remove } from "@tauri-apps/plugin-fs";
+import { LogStore } from "./logstore";
+import type { BuildMode } from "./maven";
+import type { RunResult, TierResult, TierSelection } from "./runner";
+import { TIER_KEYS, type TierKey } from "./settings";
+
+/** Most runs listed in the History view. */
+export const MAX_LISTED_RUNS = 200;
+
+const RUN_DIR = /^\d{8}-\d{6}/;
+
+export type HistoryStatus = RunResult["status"] | "running" | "interrupted";
+
+export interface RunRecord {
+  /** Absolute run folder. */
+  dir: string;
+  name: string;
+  profile: string;
+  mode: BuildMode;
+  customArgs?: string;
+  selection: TierSelection;
+  startedAt: number;
+  endedAt?: number;
+  status: HistoryStatus;
+  javaVersion?: string;
+  tiers: Partial<Record<TierKey, TierResult>>;
+}
+
+/** Digest as stored in run.json: counts and failed test ids only (no messages or traces). */
+interface StoredDigest {
+  tests: number;
+  failures: number;
+  errors: number;
+  skipped: number;
+  failed?: { id: string; module?: string; kind?: "failure" | "error"; source?: "surefire" | "failsafe" }[];
+}
+
+async function runsDir(): Promise<string> {
+  return join(await appDataDir(), "runs");
+}
+
+function toTier(raw: Omit<TierResult, "digest"> & { digest?: StoredDigest }): TierResult {
+  const d = raw.digest;
+  if (!d) return raw as TierResult;
+  return {
+    ...raw,
+    digest: {
+      tests: d.tests ?? 0,
+      failures: d.failures ?? 0,
+      errors: d.errors ?? 0,
+      skipped: d.skipped ?? 0,
+      failed: (d.failed ?? []).map((f) => {
+        const i = f.id.lastIndexOf("#");
+        return {
+          module: f.module ?? "",
+          className: i >= 0 ? f.id.slice(0, i) : f.id,
+          method: i >= 0 ? f.id.slice(i + 1) : "",
+          kind: f.kind ?? "failure",
+          message: "",
+          trace: "",
+          source: f.source ?? "surefire",
+        };
+      }),
+    },
+  };
+}
+
+async function readRun(root: string, name: string, liveDir: string): Promise<RunRecord | null> {
+  try {
+    const dir = await join(root, name);
+    const j = JSON.parse(await readTextFile(await join(dir, "run.json")));
+    if (!j || typeof j !== "object" || typeof j.startedAt !== "number") return null;
+    const tiers: RunRecord["tiers"] = {};
+    for (const t of Array.isArray(j.tiers) ? j.tiers : []) {
+      if (t && (TIER_KEYS as readonly string[]).includes(t.tier)) tiers[t.tier as TierKey] = toTier(t);
+    }
+    // A run still marked "running" that is not the live run was cut off (crash, kill, power loss).
+    const status: HistoryStatus = j.status === "running" && dir !== liveDir ? "interrupted" : (j.status ?? "interrupted");
+    return {
+      dir,
+      name,
+      profile: String(j.profile ?? ""),
+      mode: String(j.mode ?? ""),
+      customArgs: typeof j.customArgs === "string" ? j.customArgs : undefined,
+      selection: j.selection?.kind ? j.selection : { kind: "all" },
+      startedAt: j.startedAt,
+      endedAt: typeof j.endedAt === "number" ? j.endedAt : undefined,
+      status,
+      javaVersion: typeof j.javaVersion === "string" ? j.javaVersion : undefined,
+      tiers,
+    };
+  } catch {
+    // Missing or corrupt run.json: skip this folder.
+    return null;
+  }
+}
+
+/** Names of run folders, newest first (names are timestamps). */
+async function runFolders(root: string): Promise<string[]> {
+  if (!(await exists(root))) return [];
+  const entries = await readDir(root);
+  return entries
+    .filter((e) => e.isDirectory && RUN_DIR.test(e.name))
+    .map((e) => e.name)
+    .sort()
+    .reverse();
+}
+
+/** Saved runs, newest first, capped. `liveDir` is the run in progress (it stays "running"). */
+export async function listRuns(liveDir = "", cap = MAX_LISTED_RUNS): Promise<RunRecord[]> {
+  const root = await runsDir();
+  const names = await runFolders(root);
+  const out: RunRecord[] = [];
+  for (const name of names) {
+    if (out.length >= cap) break;
+    const r = await readRun(root, name, liveDir);
+    if (r) out.push(r);
+  }
+  return out.sort((a, b) => b.startedAt - a.startedAt);
+}
+
+/** Log of one tier, as lines. Empty when the file is missing. */
+export async function loadRunLog(runDir: string, tier: TierKey): Promise<string[]> {
+  const file = await join(runDir, `${tier}.log`);
+  if (!(await exists(file))) return [];
+  const lines = (await readTextFile(file)).split("\n").map((l) => l.replace(/\r$/, ""));
+  if (lines.length && lines[lines.length - 1] === "") lines.pop();
+  return lines;
+}
+
+/** A LogStore filled from the saved tier logs, in build order. Stops early if `signal.aborted`. */
+export async function loadRunStore(runDir: string, signal?: { aborted: boolean }): Promise<LogStore> {
+  const store = new LogStore();
+  for (const tier of TIER_KEYS) {
+    const lines = await loadRunLog(runDir, tier).catch(() => []);
+    if (signal?.aborted) break;
+    for (const l of lines) store.push(tier, l, "stdout");
+  }
+  return store;
+}
+
+export async function deleteRun(runDir: string): Promise<void> {
+  await remove(runDir, { recursive: true });
+}
+
+/** Delete the oldest run folders beyond `keep`. Never touches `liveDir`. */
+export async function pruneRuns(keep: number, liveDir: string): Promise<void> {
+  const root = await runsDir();
+  const names = await runFolders(root);
+  for (const name of names.slice(Math.max(1, keep))) {
+    const dir = await join(root, name);
+    if (dir === liveDir) continue;
+    await remove(dir, { recursive: true }).catch((e) => console.error("prune failed", dir, e));
+  }
+}

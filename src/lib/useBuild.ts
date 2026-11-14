@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LogStore } from "./logstore";
+import { pruneRuns } from "./history";
+import { notifyRunFinished } from "./notify";
 import { RunRecorder } from "./runlog";
 import { createRun, verifyJava, type BuildRun, type RunResult, type TierResult, type TierSelection } from "./runner";
 import { getActiveProfile, getProfileJdk, loadSettings, saveSettings, TIER_KEYS, type Settings, type TierKey } from "./settings";
 import type { BuildMode } from "./maven";
+import { runChecks, type CheckReport } from "./versionCheck";
 
 export interface StartOptions {
   mode: BuildMode;
@@ -21,12 +24,24 @@ export function useBuild() {
   const [runDir, setRunDir] = useState<string>("");
   const [ranOptions, setRanOptions] = useState<StartOptions | null>(null);
   const [error, setError] = useState<string>("");
+  const [report, setReport] = useState<CheckReport | null>(null);
+  const [checking, setChecking] = useState(false);
+  const checkSeq = useRef(0);
   const store = useRef(new LogStore()).current;
   const current = useRef<BuildRun | null>(null);
 
   useEffect(() => {
     loadSettings().then(setSettings, (e) => setError(String(e)));
   }, []);
+
+  // Prune old run folders once per app start, after settings (keepRuns) are loaded.
+  const keepRuns = settings?.keepRuns;
+  const pruned = useRef(false);
+  useEffect(() => {
+    if (keepRuns === undefined || pruned.current) return;
+    pruned.current = true;
+    pruneRuns(keepRuns, "").catch((e) => console.error("prune runs failed", e));
+  }, [keepRuns]);
 
   const activeProfile = settings ? getActiveProfile(settings) : undefined;
   const activeJdk = settings && activeProfile ? getProfileJdk(settings, activeProfile) : undefined;
@@ -58,12 +73,13 @@ export function useBuild() {
       setTiers({});
       store.clear();
       setRunning(true);
+      const startedAt = Date.now();
       const recorder = new RunRecorder({
         profile: getActiveProfile(settings).name,
         mode: o.mode,
         customArgs: o.mode === "custom" ? o.customArgs : undefined,
         selection: o.selection,
-        startedAt: Date.now(),
+        startedAt,
       });
       try {
         await recorder.init();
@@ -90,6 +106,7 @@ export function useBuild() {
         if (res.javaVersion) recorder.setJava(res.javaVersion);
         setResult(res);
         await recorder.finish(res);
+        if (settings.notifyOnFinish) void notifyRunFinished(res, o.selection, Date.now() - startedAt);
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
       } finally {
@@ -100,7 +117,29 @@ export function useBuild() {
     [settings, store],
   );
 
-  const cancel = useCallback(() => void current.current?.cancel(), []);
+  /** Read git and version state for the active profile. Returns the report (null if settings are not loaded). */
+  const check = useCallback(
+    async (selection: TierSelection): Promise<CheckReport | null> => {
+      if (!settings) return null;
+      const seq = ++checkSeq.current;
+      setChecking(true);
+      try {
+        const r = await runChecks(settings, selection);
+        if (seq === checkSeq.current) setReport(r);
+        return r;
+      } catch (e) {
+        setError(`Version check failed: ${e instanceof Error ? e.message : String(e)}`);
+        return null;
+      } finally {
+        if (seq === checkSeq.current) setChecking(false);
+      }
+    },
+    [settings],
+  );
 
-  return { settings, java, jdk: activeJdk, tiers, running, result, runDir, ranOptions, error, store, start, cancel, updateSettings, tierKeys: TIER_KEYS };
+  const cancel = useCallback(async () => {
+    await current.current?.cancel();
+  }, []);
+
+  return { settings, java, jdk: activeJdk, tiers, running, result, runDir, ranOptions, error, store, start, cancel, report, checking, check, updateSettings, tierKeys: TIER_KEYS };
 }

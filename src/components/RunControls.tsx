@@ -1,13 +1,15 @@
+import { useState } from "react";
 import { Play, Square } from "lucide-react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CUSTOM_MODE, type BuildMode } from "@/lib/maven";
 import type { TierSelection } from "@/lib/runner";
-import type { BuildModeConfig, TierKey } from "@/lib/settings";
+import { tierRole, type BuildModeConfig, type TierKey } from "@/lib/settings";
 
 interface Props {
   tierKeys: readonly TierKey[];
@@ -25,11 +27,14 @@ interface Props {
   continueOnFailure: boolean;
   onContinueOnFailure: (v: boolean) => void;
   running: boolean;
+  /** Tier currently building, for the stop confirmation. */
+  runningTier?: TierKey;
   onStart: () => void;
   onStop: () => void;
 }
 
 export function RunControls(p: Props) {
+  const [confirmStop, setConfirmStop] = useState(false);
   const selValue = p.selection.kind === "all" ? "all" : `${p.selection.kind}:${p.selection.tier}`;
   const onSel = (v: string) => {
     if (v === "all") return p.onSelection({ kind: "all" });
@@ -101,7 +106,7 @@ export function RunControls(p: Props) {
 
       <div className="ml-auto self-end">
         {p.running ? (
-          <Button variant="destructive" className="h-10 min-w-40 px-6" onClick={p.onStop}>
+          <Button variant="destructive" className="h-10 min-w-40 px-6" onClick={() => setConfirmStop(true)}>
             <Square className="fill-current" /> Stop
           </Button>
         ) : (
@@ -110,6 +115,31 @@ export function RunControls(p: Props) {
           </Button>
         )}
       </div>
+
+      <Dialog open={confirmStop && p.running} onOpenChange={setConfirmStop}>
+        <DialogContent className="max-w-md" showClose={false}>
+          <DialogHeader>
+            <DialogTitle>Stop the build?</DialogTitle>
+            <DialogDescription>
+              This kills the Maven process tree{p.runningTier ? ` for ${tierRole(p.runningTier)}` : ""}. Remaining tiers will be skipped.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmStop(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                setConfirmStop(false);
+                p.onStop();
+              }}
+            >
+              <Square className="fill-current" /> Stop build
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Accordion type="single" collapsible className="basis-full">
         <AccordionItem value="commands">

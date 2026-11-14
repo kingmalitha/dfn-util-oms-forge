@@ -7,6 +7,12 @@
   ],
   "permissions": [
     "core:default",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-destroy",
+    "core:window:allow-start-dragging",
+    "core:window:allow-is-maximized",
     "dialog:allow-open",
     "notification:default",
     "store:default",
@@ -148,6 +154,29 @@
             "log",
             {
               "validator": "^(-[0-9]+|--oneline|--format=[A-Za-z0-9_%]+|--pretty=[A-Za-z0-9_%]+)$"
+            }
+          ]
+        },
+        {
+          "name": "git-log-1",
+          "cmd": "git",
+          "args": [
+            "log",
+            "-1",
+            {
+              "validator": "^--format=[A-Za-z0-9_%|]+$"
+            }
+          ]
+        },
+        {
+          "name": "git-rev-list",
+          "cmd": "git",
+          "args": [
+            "rev-list",
+            "--left-right",
+            "--count",
+            {
+              "validator": "^HEAD[.]{3}[A-Za-z0-9_][A-Za-z0-9._/-]*$"
             }
           ]
         },

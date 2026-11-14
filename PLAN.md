@@ -78,22 +78,119 @@ Core → Country → Custom. It has a modern UI and is brokerage-neutral: tier f
 
 Ordered by value for daily use and by dependency. Each phase is a separate task.
 
-### Phase A: daily-driver basics
+### Phase A: daily-driver basics (A1 and A2 done; A3 deferred)
 
-1. **Desktop notification on finish.** Pass or fail with the duration. The plugin is already registered.
-2. **Run history.** A list of `runs/*/run.json` with status, mode, profile and duration. Open a past run's logs and
-   digest, and offer "Rerun same". This depends on run.json, which already exists.
-3. **Saved presets.** A preset is a named combo of profile, mode, selection and custom args, offered as one-click
-   buttons on the run screen.
+**A1. Notification on finish**
+- When a run ends, send a desktop notification, e.g. "OMS Forge: FAILED at COUNTRY, 4m 12s" or
+  "PASSED: CORE → CUSTOM, 9m 03s".
+- Send it only when the window is not focused. A setting `notifyOnFinish` (default on) turns it off.
+- Uses `@tauri-apps/plugin-notification` (already registered, `notification:default`). Request permission on first use.
+- New code: `src/lib/notify.ts`, plus one call in `useBuild` when the run ends.
 
-### Phase B: Git awareness (read-only git, already in capabilities)
+**A2. Run history**
+- New `src/lib/history.ts`. `listRuns()` reads `runs/*/run.json`, newest first, with a cap of about 200.
+  - A run.json still marked `running` at startup is from an interrupted run; show it as "Interrupted".
+- New "History" view, next to Builds and Settings in the header:
+  - A table with time, profile, mode, selection, status per tier (status dots), total duration and JDK.
+  - Clicking a row opens the run detail. It reuses LogViewer (loading the `<tier>.log` files from disk in place of the
+    live store), TestDigest (from `run.json`) and the crash files.
+  - Actions:
+    - **Rerun same**: loads the run's profile, mode, selection and custom args into the run screen and starts it,
+      after confirmation.
+    - **Copy folder path**.
+    - **Delete run**: removes the folder under `$APPDATA`. The capability already allows this.
+- Retention setting: `keepRuns` (default 50). Older run folders are pruned at startup.
 
-4. **Git status per tier,** shown on the tier cards:
-   - branch, dirty state, ahead/behind the base branch
-   - the base branch is a profile setting (SFC default `development_sfc`)
-   - a warning when the JIRA IDs in branch names differ across tiers
-5. **Parent-version check across tiers.** Read the POMs, check that each tier's parent version matches the installed
-   lower tier, and warn about stale `~/.m2` artifacts (compare timestamps).
+**A3. Saved presets** (deferred by the user)
+- Settings gain `presets: {id, name, profileId, modeId, selection, customArgs}[]`. Add a migration in `normalizeSettings`.
+- Run screen:
+  - The presets appear as a row of outlined buttons above the controls. Clicking one fills the controls; Shift+click
+    fills them and runs.
+  - "Save as preset" saves the current controls.
+- Settings → Presets tab: rename, reorder and delete.
+
+### Phase B: Git and version awareness (confirmed; in progress)
+
+Facts from the SFC workspace (scouted 2026-11-14):
+
+- **Core** `gbl_x_ntpoms/pom.xml`:
+  - `<version>${OMS_V}</version>`
+  - `OMS_V = 3.005.00.0${buildFlavour}_${OMS_V_Suffix}`, which resolves to `3.005.00.0_SFC`
+  - no `<parent>`
+- **Country** `sa_x_ntpoms/pom.xml`:
+  - `<parent>` is `OMSNewGenCore` with the literal `3.005.00.0_SFC`
+  - its own version is `${CountryOMS_V}` = `${CountryCode}_${Country_V}_${OMS_V_Suffix}`, which resolves to
+    `SAUDI_3.039.00.0_SFC`
+  - it also imports the Core BOM with `${OMS_V}`, which is inherited
+- **Custom** `sa_sfc_ntpoms/pom.xml`:
+  - `<parent>` is `OMSNewGenCountry` with the literal `SAUDI_3.039.00.0_SFC`
+  - its own version is `${CustomOMS_V}`, which resolves to `SFC_3.090.00.0`
+- **The only cross-tier links** are the two `<parent><version>` literals. Module POMs use `${...}`, never literals,
+  and Custom reaches Core only through Country's parent.
+- **Current state:** source versions match. However, `~/.m2` has no installed `SAUDI_3.039.00.0_SFC` (only a failed
+  `.lastUpdated`), so a Custom-only build cannot resolve its parent until Country is installed.
+
+**B1. Version model (per profile, brokerage-neutral)**
+- Profile setting `versionCheck`:
+  - `ownVersion`: XPath-like path in the tier root `pom.xml`. Default `project/version`.
+  - `parentRef`: default `project/parent/version`, plus `project/parent/artifactId` to identify the lower tier.
+  - `enabled` (default on).
+  - These defaults suit SFC. Another brokerage can point the paths at a property instead, e.g.
+    `project/properties/core.version`.
+- New `src/lib/pom.ts`:
+  - Parse the root POM with DOMParser.
+  - Resolve `${prop}` recursively. A tier sees its own `<properties>` plus those inherited from the lower tier's root
+    POM, following the parent chain the way Maven does.
+  - A missing property is left unresolved and flagged as such.
+  - Output per tier: `{groupId, artifactId, version, parent?: {artifactId, version}, file, line}`.
+- New `src/lib/versions.ts`, `checkVersions(profile, selection)`:
+  - **Source mismatch:** the upper tier's parent version ≠ the lower tier's resolved own version. This is checked only
+    for links where both tiers are in the run.
+  - **Missing in ~/.m2:** the lower tier is not in the run, and the upper tier's parent version is not installed. The
+    check is `~/.m2/repository/<groupId path>/<artifactId>/<version>/<artifactId>-<version>.pom`. The `.m2` path is a
+    setting, defaulting to `%USERPROFILE%\.m2\repository`.
+  - **Stale install (warning):** the lower tier's installed POM is older than its last source commit, or than the
+    `pom.xml` mtime.
+
+**B2. Pre-run popup**
+- On Run, `checkVersions` runs first. If it finds an issue, a modal dialog opens. For each issue it shows:
+  - the link, e.g. `COUNTRY → CORE`;
+  - what was expected and what was found;
+  - the file and line, e.g. `sa_x_ntpoms/pom.xml:49`;
+  - a **suggested fix**: "Set COUNTRY parent version to `3.005.00.0_SFC` (CORE's current version)". For a missing
+    `.m2` artifact the suggestion is: "Include CORE in this run" (with a one-click "Run from CORE"), or "Install CORE
+    first".
+- Buttons:
+  - **Copy fix**: copies the file, line and new value.
+  - **Open file**: copies the path. Opening an editor would need a new capability; that is deferred.
+  - **Run anyway**.
+  - **Cancel**.
+- The tool never edits POMs (user decision, 2026-11-14). Fixes are only suggested and copied.
+- **Gate (revised):** only error-severity issues (source mismatch, missing in `.m2`) open this popup. Warnings such
+  as a stale install never block; when the popup opens for an error, the warnings are listed after the errors.
+- The dashboard "Versions" status line was replaced by a **GIT CHECK** button (see B3).
+
+**B3. Git status per tier**
+- New `src/lib/git.ts`, read-only. Per tier it gets:
+  - the branch (`git branch --show-current`)
+  - the dirty state, split into tracked changes and untracked files (`git status --porcelain`)
+  - ahead/behind the base branch (`git rev-list --left-right --count HEAD...origin/<base>`), using cached refs only
+    and **no fetch**
+  - the HEAD short hash and date (`git log -1`)
+- **Capability change:** add the `rev-list` and `status --porcelain` arg validators to the scoped git entry, keeping it
+  read-only.
+- Profile setting `baseBranch` (SFC default `development_sfc`), with an optional per-tier override.
+- Tier cards show the branch, dirty count and ↑ahead ↓behind. They refresh in the background on focus and after a run.
+- **GIT CHECK button** (outlined, RefreshCw icon that spins while checking) on the dashboard. It runs git status for
+  all tiers plus the version checks for the current selection, then opens a details popup with:
+  - per tier: branch, changed/untracked counts, ↑ahead ↓behind, HEAD short hash and date;
+  - the version chain: each tier's resolved version and its parent link (OK or mismatch);
+  - all issues (errors and warnings) with Copy fix buttons;
+  - a single OK button.
+- **JIRA/ticket mismatch warning: removed by the user's decision** (`ticketPattern`, `extractTicket` and
+  `ticketMismatch` are gone; old stored `ticketPattern` values are ignored).
+- **Compact tier cards:** the DURATION and TESTS tiles are gone. Elapsed time shows inline next to the status badge
+  (e.g. "RUNNING · 2:14", "PASSED · 4m 12s"). Test failure details stay in the TestDigest panel.
 
 ### Phase C: faster builds
 

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { CheckCircle2, Coffee, FolderOpen, Layers, Package, Plus, Terminal, Trash2, XCircle } from "lucide-react";
+import { Bell, CheckCircle2, Coffee, FolderOpen, Layers, Package, Plus, Terminal, Trash2, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -123,6 +123,9 @@ export function SettingsPage({ settings, onSave }: Props) {
         buildBase: draft.buildBase,
         offline: draft.offline,
         buildModes: draft.buildModes,
+        m2Repo: draft.m2Repo,
+        notifyOnFinish: draft.notifyOnFinish,
+        keepRuns: draft.keepRuns,
       });
       setSaved(true);
     } catch (e) {
@@ -145,6 +148,9 @@ export function SettingsPage({ settings, onSave }: Props) {
           </TabsTrigger>
           <TabsTrigger value="commands">
             <Terminal className="size-3.5" /> Build commands
+          </TabsTrigger>
+          <TabsTrigger value="general">
+            <Bell className="size-3.5" /> General
           </TabsTrigger>
         </TabsList>
         <div className="ml-auto flex items-center gap-3">
@@ -223,9 +229,38 @@ export function SettingsPage({ settings, onSave }: Props) {
 
         <TabsContent value="maven">
           <SectionHead title="Maven" desc="The Maven installation used for every tier." />
-          <div className="bg-card border p-5">
+          <div className="bg-card space-y-4 border p-5">
             <Field label="Maven home" hint="The folder that contains bin/mvn.cmd.">
               <PathInput value={draft.mavenHome} onChange={(v) => edit((d) => void (d.mavenHome = v))} />
+            </Field>
+            <Field label="Local repository (.m2)" hint="Used to check that a tier's parent is installed. %USERPROFILE% is expanded.">
+              <PathInput
+                value={draft.m2Repo}
+                onChange={(v) => edit((d) => void (d.m2Repo = v))}
+                placeholder="%USERPROFILE%\.m2\repository"
+              />
+            </Field>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="general">
+          <SectionHead title="General" desc="Notifications and run history." />
+          <div className="bg-card space-y-4 border p-5">
+            <label className="field-label flex items-center gap-2">
+              <Switch checked={draft.notifyOnFinish} onCheckedChange={(v) => edit((d) => void (d.notifyOnFinish = v))} />
+              <span>Notify when a run finishes (only while the window is not focused)</span>
+            </label>
+            <Field label="Runs to keep" hint="Older run folders (logs, crash files) are deleted when the app starts. Minimum 1." className="max-w-48">
+              <Input
+                type="number"
+                min={1}
+                step={1}
+                value={draft.keepRuns}
+                onChange={(e) => {
+                  const n = Math.floor(Number(e.target.value));
+                  if (n >= 1) edit((d) => void (d.keepRuns = n));
+                }}
+              />
             </Field>
           </div>
         </TabsContent>
@@ -379,6 +414,61 @@ export function SettingsPage({ settings, onSave }: Props) {
                           </Field>
                         </div>
                       </div>
+                    ))}
+                  </div>
+                  <Separator className="my-4" />
+                  <div className="mb-3 flex items-center justify-between gap-4">
+                    <h3 className="panel-title">Versions &amp; Git</h3>
+                    <label className="field-label flex items-center gap-2">
+                      <Switch
+                        checked={p.versionCheck.enabled}
+                        onCheckedChange={(v) => setProfile(p.id, (x) => void (x.versionCheck.enabled = v))}
+                      />
+                      <span>Check versions</span>
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                    <Field label="Own version path" hint="In each tier's root pom.xml.">
+                      <Input
+                        value={p.versionCheck.ownVersionPath}
+                        onChange={(e) => setProfile(p.id, (x) => void (x.versionCheck.ownVersionPath = e.target.value))}
+                        className="font-mono text-xs"
+                        placeholder="project/version"
+                      />
+                    </Field>
+                    <Field label="Parent version path" hint="Compared with the lower tier's own version.">
+                      <Input
+                        value={p.versionCheck.parentVersionPath}
+                        onChange={(e) => setProfile(p.id, (x) => void (x.versionCheck.parentVersionPath = e.target.value))}
+                        className="font-mono text-xs"
+                        placeholder="project/parent/version"
+                      />
+                    </Field>
+                    <Field label="Parent artifact path" hint="Names the lower tier's artifact (its groupId is the sibling element).">
+                      <Input
+                        value={p.versionCheck.parentArtifactPath}
+                        onChange={(e) => setProfile(p.id, (x) => void (x.versionCheck.parentArtifactPath = e.target.value))}
+                        className="font-mono text-xs"
+                        placeholder="project/parent/artifactId"
+                      />
+                    </Field>
+                    <Field label="Base branch" hint="Ahead/behind uses origin/<branch> from the last fetch; nothing is fetched.">
+                      <Input
+                        value={p.baseBranch}
+                        onChange={(e) => setProfile(p.id, (x) => void (x.baseBranch = e.target.value))}
+                        className="font-mono text-xs"
+                        placeholder="development"
+                      />
+                    </Field>
+                    {TIER_KEYS.map((k) => (
+                      <Field key={k} label={`${tierRole(k)} base branch override`}>
+                        <Input
+                          value={p.tiers[k].baseBranch}
+                          onChange={(e) => setProfile(p.id, (x) => void (x.tiers[k].baseBranch = e.target.value))}
+                          className="font-mono text-xs"
+                          placeholder={p.baseBranch || "Same as profile"}
+                        />
+                      </Field>
                     ))}
                   </div>
                 </div>

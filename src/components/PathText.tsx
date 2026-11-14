@@ -20,7 +20,7 @@ export function PathText({ path, className }: { path: string; className?: string
           <span className="shrink-0">{tail}</span>
         </span>
       </TooltipTrigger>
-      <TooltipContent className="font-mono">{path}</TooltipContent>
+      <TooltipContent className="font-mono break-all">{path}</TooltipContent>
     </Tooltip>
   );
 }

@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { lineLevel, type LogLine, type LogStore } from "@/lib/logstore";
-import type { TierKey } from "@/lib/settings";
+import { tierRole, type TierKey } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 
 const ROW = 18;
@@ -22,15 +22,19 @@ interface Props {
   store: LogStore;
   tierKeys: readonly TierKey[];
   tierLabels: Record<TierKey, string>;
+  /** Shown when the log is empty. */
+  emptyText?: string;
+  /** Start without following the tail (for saved logs). */
+  initialFollow?: boolean;
 }
 
 /** Virtualized log view: only the visible rows are in the DOM, so large Maven output stays cheap. */
-export function LogViewer({ store, tierKeys, tierLabels }: Props) {
+export function LogViewer({ store, tierKeys, tierLabels, emptyText = "Maven output appears here once you run a build.", initialFollow = true }: Props) {
   const version = useSyncExternalStore(store.subscribe, store.getVersion);
   const [tab, setTab] = useState<"all" | TierKey>("all");
   const [query, setQuery] = useState("");
   const [matchPos, setMatchPos] = useState(0);
-  const [autoScroll, setAutoScroll] = useState(true);
+  const [autoScroll, setAutoScroll] = useState(initialFollow);
   const [scrollTop, setScrollTop] = useState(0);
   const [height, setHeight] = useState(400);
   const [maximized, setMaximized] = useState(false);
@@ -126,7 +130,7 @@ export function LogViewer({ store, tierKeys, tierLabels }: Props) {
       aria-label="Build log"
       className={cn(
         "bg-card flex flex-col overflow-hidden border",
-        maximized ? "fixed inset-0 z-50" : "min-h-40 flex-1",
+        maximized ? "fixed inset-x-0 top-8 bottom-0 z-50" : "min-h-40 flex-1",
       )}
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-5 py-3">
@@ -134,8 +138,8 @@ export function LogViewer({ store, tierKeys, tierLabels }: Props) {
         <Tabs value={tab} onValueChange={(v) => setTab(v as "all" | TierKey)}>
           <TabsList aria-label="Log source">
             {(["all", ...tierKeys] as const).map((k) => (
-              <TabsTrigger key={k} value={k} className="max-w-36">
-                <span className="truncate">{k === "all" ? "All" : tierLabels[k]}</span>
+              <TabsTrigger key={k} value={k} className="max-w-36" title={k === "all" ? "All tiers" : tierLabels[k]}>
+                <span className="truncate">{k === "all" ? "ALL" : tierRole(k)}</span>
               </TabsTrigger>
             ))}
           </TabsList>
@@ -195,7 +199,7 @@ export function LogViewer({ store, tierKeys, tierLabels }: Props) {
         {lines.length === 0 ? (
           <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-2 p-6 text-center font-sans text-sm">
             <Terminal className="size-6 opacity-60" />
-            <div>Maven output appears here once you run a build.</div>
+            <div>{emptyText}</div>
           </div>
         ) : (
           <div className="relative" style={{ height: lines.length * ROW }}>

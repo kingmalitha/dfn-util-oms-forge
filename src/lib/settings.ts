@@ -11,6 +11,8 @@ export interface TierConfig {
   label: string;
   /** Extra Maven arguments always appended for this tier (e.g. "-DforkCount=0"). */
   extraArgs: string;
+  /** Base branch for ahead/behind on this tier; empty means "use the profile's baseBranch". */
+  baseBranch: string;
 }
 
 export interface Jdk {
@@ -21,11 +23,32 @@ export interface Jdk {
   path: string;
 }
 
+/** Where to find versions in a tier's root pom.xml (XPath-like element paths). */
+export interface VersionCheckConfig {
+  enabled: boolean;
+  /** The tier's own version, e.g. project/version. */
+  ownVersionPath: string;
+  /** The version of the parent (lower tier), e.g. project/parent/version. */
+  parentVersionPath: string;
+  /** Identifies the lower tier's artifact, e.g. project/parent/artifactId. */
+  parentArtifactPath: string;
+}
+
+export const DEFAULT_VERSION_CHECK: VersionCheckConfig = {
+  enabled: true,
+  ownVersionPath: "project/version",
+  parentVersionPath: "project/parent/version",
+  parentArtifactPath: "project/parent/artifactId",
+};
+
 export interface Profile {
   id: string;
   name: string;
   /** Id of the JDK (from Settings.jdks) used for this profile's builds. */
   jdkId: string;
+  versionCheck: VersionCheckConfig;
+  /** Base branch that ahead/behind is measured against (origin/<baseBranch>, cached refs only). */
+  baseBranch: string;
   tiers: Record<TierKey, TierConfig>;
 }
 
@@ -52,6 +75,12 @@ export interface Settings {
   offline: boolean;
   /** Selectable build modes (the free-form "Custom" mode is always available). */
   buildModes: BuildModeConfig[];
+  /** Local Maven repository; `%USERPROFILE%` is expanded at use. */
+  m2Repo: string;
+  /** Desktop notification when a run finishes while the window is not focused. */
+  notifyOnFinish: boolean;
+  /** Run folders kept in history; older ones are pruned at startup. */
+  keepRuns: number;
 }
 
 export const DEFAULT_JDK: Jdk = {
@@ -64,10 +93,12 @@ export const SFC_PROFILE: Profile = {
   id: "sfc",
   name: "SFC",
   jdkId: DEFAULT_JDK.id,
+  versionCheck: DEFAULT_VERSION_CHECK,
+  baseBranch: "development_sfc",
   tiers: {
-    core: { path: "D:\\PROJECTS\\OMS\\WORKSPACES\\SFC\\gbl_x_ntpoms", label: "", extraArgs: "" },
-    country: { path: "D:\\PROJECTS\\OMS\\WORKSPACES\\SFC\\sa_x_ntpoms", label: "", extraArgs: "-DforkCount=0" },
-    custom: { path: "D:\\PROJECTS\\OMS\\WORKSPACES\\SFC\\sa_sfc_ntpoms", label: "", extraArgs: "" },
+    core: { path: "D:\\PROJECTS\\OMS\\WORKSPACES\\SFC\\gbl_x_ntpoms", label: "", extraArgs: "", baseBranch: "" },
+    country: { path: "D:\\PROJECTS\\OMS\\WORKSPACES\\SFC\\sa_x_ntpoms", label: "", extraArgs: "-DforkCount=0", baseBranch: "" },
+    custom: { path: "D:\\PROJECTS\\OMS\\WORKSPACES\\SFC\\sa_sfc_ntpoms", label: "", extraArgs: "", baseBranch: "" },
   },
 };
 
@@ -86,6 +117,9 @@ export const DEFAULT_SETTINGS: Settings = {
   buildBase: "clean install",
   offline: true,
   buildModes: DEFAULT_BUILD_MODES,
+  m2Repo: "%USERPROFILE%\\.m2\\repository",
+  notifyOnFinish: true,
+  keepRuns: 50,
 };
 
 const STORE_FILE = "settings.json";
@@ -115,7 +149,7 @@ function joinPath(root: string, folder: string): string {
 function normalizeTier(t: StoredTier | undefined, root: string): TierConfig {
   // Migration: path = root + folder.
   const path = t?.path ?? (t?.folder ? (root ? joinPath(root, t.folder) : t.folder) : "");
-  return { path, label: t?.label ?? "", extraArgs: t?.extraArgs ?? "" };
+  return { path, label: t?.label ?? "", extraArgs: t?.extraArgs ?? "", baseBranch: t?.baseBranch ?? "" };
 }
 
 export function normalizeProfile(p: StoredProfile): Profile {
@@ -124,6 +158,14 @@ export function normalizeProfile(p: StoredProfile): Profile {
     id: p.id || crypto.randomUUID(),
     name: p.name ?? "",
     jdkId: p.jdkId ?? "",
+    versionCheck: {
+      enabled: p.versionCheck?.enabled ?? DEFAULT_VERSION_CHECK.enabled,
+      ownVersionPath: p.versionCheck?.ownVersionPath || DEFAULT_VERSION_CHECK.ownVersionPath,
+      parentVersionPath: p.versionCheck?.parentVersionPath || DEFAULT_VERSION_CHECK.parentVersionPath,
+      parentArtifactPath: p.versionCheck?.parentArtifactPath || DEFAULT_VERSION_CHECK.parentArtifactPath,
+    },
+    // Migration: the seeded SFC profile gets its known base branch; other profiles start empty.
+    baseBranch: p.baseBranch ?? (p.id === SFC_PROFILE.id ? SFC_PROFILE.baseBranch : ""),
     tiers: {
       core: normalizeTier(p.tiers?.core, root),
       country: normalizeTier(p.tiers?.country, root),
@@ -165,6 +207,9 @@ export function normalizeSettings(raw: StoredSettings | undefined): Settings {
     buildModes: Array.isArray(raw.buildModes)
       ? raw.buildModes.map((m) => ({ id: m.id || crypto.randomUUID(), name: m.name ?? "", args: m.args ?? "" }))
       : d.buildModes,
+    m2Repo: raw.m2Repo ?? d.m2Repo,
+    notifyOnFinish: raw.notifyOnFinish ?? d.notifyOnFinish,
+    keepRuns: Number.isInteger(raw.keepRuns) && (raw.keepRuns as number) >= 1 ? (raw.keepRuns as number) : d.keepRuns,
   };
 }
 
