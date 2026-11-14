@@ -30,41 +30,59 @@ export function TierCard({ label, path, role, selected, result, now }: Props) {
     <section
       aria-label={`${label}, ${status}`}
       className={cn(
-        "bg-card relative min-w-0 flex-1 overflow-hidden rounded-xl border p-3.5 shadow-sm transition-colors",
+        "bg-card relative min-w-0 flex-1 overflow-hidden border p-5 transition-colors",
         tone.ring,
         !selected && "opacity-45",
       )}
     >
       {/* Left rail carries the state colour. */}
-      <span className={cn("absolute inset-y-0 left-0 w-1", tone.dot)} aria-hidden />
-      <div className="flex items-start justify-between gap-2 pl-1.5">
+      <span className={cn("absolute inset-y-0 left-0 w-0.5", tone.dot)} aria-hidden />
+      <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="text-muted-foreground text-[11px] font-semibold tracking-wider">{role}{selected ? "" : " (not selected)"}</div>
-          <h2 className="truncate text-base leading-tight font-semibold" title={label}>
-            {label}
+          <h2 className="panel-title">
+            {role}
+            {selected ? "" : " (not selected)"}
           </h2>
+          <div className="text-muted-foreground mt-1 truncate text-sm" title={label}>
+            {label}
+          </div>
         </div>
         <StatusBadge status={status} />
       </div>
-      <div className="mt-2 flex items-center gap-1 pl-1.5">
+      <div className="mt-4 flex items-center gap-1">
         <PathText path={path} className="flex-1" />
         <CopyButton text={path} label="Copy folder path" />
       </div>
-      <div className="mt-2.5 flex items-center gap-3 pl-1.5 text-xs">
-        <span className="text-muted-foreground tabular-nums">{formatDuration(duration)}</span>
-        {d && d.tests > 0 && (
-          <span className="text-muted-foreground tabular-nums">
-            {d.tests} tests
-            {d.failures + d.errors > 0 && <span className="text-danger">, {d.failures + d.errors} failed</span>}
-          </span>
-        )}
-        {result?.crashed && <span className="text-warning">VM crash</span>}
+      <div className="mt-4 grid grid-cols-2 gap-px">
+        <div className="bg-secondary px-3 py-2.5">
+          <div className="field-label">Duration</div>
+          <div className="mt-1 text-xl font-bold tabular-nums">{formatDuration(duration)}</div>
+        </div>
+        <div className="bg-secondary px-3 py-2.5">
+          <div className="field-label">Tests</div>
+          <div className="mt-1 text-xl font-bold tabular-nums">{d && d.tests > 0 ? d.tests : "-"}</div>
+          <div className="text-muted-foreground mt-0.5 min-h-4 text-[11px]">
+            {d && d.failures + d.errors > 0 && <span className="text-danger">{d.failures + d.errors} failed</span>}
+            {result?.crashed && <span className="text-warning ml-2">VM crash</span>}
+          </div>
+        </div>
       </div>
       {result?.reason && status === "failed" && (
-        <div className="text-danger mt-2 line-clamp-3 pl-1.5 text-xs" title={result.reason}>
+        <div className="text-danger mt-3 line-clamp-3 text-xs" title={result.reason}>
           {result.reason}
         </div>
       )}
+      {/* Thin progress line. */}
+      <span className="bg-border absolute inset-x-0 bottom-0 h-px" aria-hidden />
+      <span
+        className={cn(
+          "absolute bottom-0 left-0 h-px",
+          tone.dot,
+          status === "idle" || status === "skipped" ? "w-0" : "w-full",
+          status === "running" && "animate-pulse",
+        )}
+        aria-hidden
+      />
     </section>
   );
 }

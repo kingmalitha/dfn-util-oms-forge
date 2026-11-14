@@ -28,7 +28,7 @@ async function pickFolder(current: string): Promise<string | null> {
 function Field({ label, hint, className, children }: { label: string; hint?: string; className?: string; children: React.ReactNode }) {
   return (
     <label className={cn("flex min-w-0 flex-col gap-1.5", className)}>
-      <span className="text-sm font-medium">{label}</span>
+      <span className="field-label">{label}</span>
       {children}
       {hint && <span className="text-muted-foreground text-xs">{hint}</span>}
     </label>
@@ -60,8 +60,8 @@ function SectionHead({ title, desc, action }: { title: string; desc: string; act
   return (
     <div className="mb-4 flex items-start justify-between gap-4">
       <div>
-        <h2 className="text-base font-semibold">{title}</h2>
-        <p className="text-muted-foreground mt-0.5 max-w-prose text-sm">{desc}</p>
+        <h2 className="panel-title">{title}</h2>
+        <p className="text-muted-foreground mt-1 max-w-prose text-sm">{desc}</p>
       </div>
       {action}
     </div>
@@ -182,7 +182,7 @@ export function SettingsPage({ settings, onSave }: Props) {
             {draft.jdks.map((j) => {
               const c = checks[j.id];
               return (
-                <div key={j.id} className="bg-card space-y-3 rounded-xl border p-4">
+                <div key={j.id} className="bg-card space-y-3 border p-5">
                   <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[11rem_1fr_auto_auto]">
                     <Field label="Name">
                       <Input value={j.name} onChange={(e) => setJdk(j.id, { name: e.target.value })} placeholder="JDK 8" />
@@ -223,7 +223,7 @@ export function SettingsPage({ settings, onSave }: Props) {
 
         <TabsContent value="maven" className="mx-auto max-w-4xl">
           <SectionHead title="Maven" desc="The Maven installation used for every tier." />
-          <div className="bg-card rounded-xl border p-4">
+          <div className="bg-card border p-5">
             <Field label="Maven home" hint="The folder that contains bin/mvn.cmd.">
               <PathInput value={draft.mavenHome} onChange={(v) => edit((d) => void (d.mavenHome = v))} />
             </Field>
@@ -244,7 +244,7 @@ export function SettingsPage({ settings, onSave }: Props) {
               </Button>
             }
           />
-          <div className="bg-card mb-4 grid grid-cols-1 items-end gap-4 rounded-xl border p-4 md:grid-cols-[1fr_auto]">
+          <div className="bg-card mb-4 grid grid-cols-1 items-end gap-4 border p-5 md:grid-cols-[1fr_auto]">
             <Field label="Base goals" hint="Placed after -B for every mode.">
               <Input
                 value={draft.buildBase}
@@ -253,14 +253,14 @@ export function SettingsPage({ settings, onSave }: Props) {
                 placeholder="clean install"
               />
             </Field>
-            <label className="flex items-center gap-2 pb-1.5 text-sm">
+            <label className="field-label flex items-center gap-2 pb-2.5">
               <Switch checked={draft.offline} onCheckedChange={(v) => edit((d) => void (d.offline = v))} />
               <span>Offline (-o)</span>
             </label>
           </div>
           <div className="space-y-3">
             {draft.buildModes.map((m) => (
-              <div key={m.id} className="bg-card space-y-2 rounded-xl border p-4">
+              <div key={m.id} className="bg-card space-y-2 border p-5">
                 <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[10rem_1fr_auto]">
                   <Field label="Name">
                     <Input
@@ -287,7 +287,7 @@ export function SettingsPage({ settings, onSave }: Props) {
                     <Trash2 />
                   </Button>
                 </div>
-                <div className="text-muted-foreground bg-secondary/40 rounded-md border px-2.5 py-1.5 font-mono text-xs break-all">
+                <div className="text-muted-foreground bg-secondary px-3 py-2.5 font-mono text-xs break-all">
                   {formatCommand(buildMavenArgs(draft, m.id, "")).replace(/$/, " <tier extraArgs>")}
                 </div>
               </div>
@@ -313,14 +313,14 @@ export function SettingsPage({ settings, onSave }: Props) {
             {draft.profiles.map((p) => {
               const active = draft.activeProfileId === p.id;
               return (
-                <div key={p.id} className={cn("bg-card rounded-xl border p-4", active && "border-brand/50")}>
+                <div key={p.id} className={cn("bg-card border p-5", active && "border-foreground/40")}>
                   <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_12rem_auto_auto]">
                     <Field label="Profile name">
                       <Input value={p.name} onChange={(e) => setProfile(p.id, (x) => void (x.name = e.target.value))} />
                     </Field>
                     <Field label="JDK">
                       <Select value={p.jdkId} onValueChange={(v) => setProfile(p.id, (x) => void (x.jdkId = v))}>
-                        <SelectTrigger className="h-9 w-full">
+                        <SelectTrigger className="w-full">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>

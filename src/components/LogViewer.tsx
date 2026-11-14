@@ -114,8 +114,9 @@ export function LogViewer({ store, tierKeys, tierLabels }: Props) {
   }
 
   return (
-    <section aria-label="Build log" className="bg-card flex min-h-40 flex-1 flex-col overflow-hidden rounded-xl border shadow-sm">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2">
+    <section aria-label="Build log" className="bg-card flex min-h-40 flex-1 flex-col overflow-hidden border">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-5 py-3">
+        <h2 className="panel-title">Build log</h2>
         <Tabs value={tab} onValueChange={(v) => setTab(v as "all" | TierKey)}>
           <TabsList aria-label="Log source">
             {(["all", ...tierKeys] as const).map((k) => (
@@ -137,24 +138,24 @@ export function LogViewer({ store, tierKeys, tierLabels }: Props) {
               onKeyDown={(e) => e.key === "Enter" && step(e.shiftKey ? -1 : 1)}
               placeholder="Search log (Enter, Shift+Enter)"
               aria-label="Search log"
-              className="h-8 w-56 pl-7 text-xs"
+              className="h-8 w-56 pl-6 text-xs"
             />
           </div>
           <span className="text-muted-foreground min-w-10 text-xs tabular-nums" aria-live="polite">
             {q ? `${matches.length ? Math.min(matchPos, matches.length - 1) + 1 : 0}/${matches.length}` : ""}
           </span>
           <div className="flex">
-            <Button size="icon" variant="ghost" className="size-8" onClick={() => step(-1)} aria-label="Previous match" title="Previous match">
+            <Button size="icon" variant="ghost" className="bg-secondary size-8" onClick={() => step(-1)} aria-label="Previous match" title="Previous match">
               <ChevronUp />
             </Button>
-            <Button size="icon" variant="ghost" className="size-8" onClick={() => step(1)} aria-label="Next match" title="Next match">
+            <Button size="icon" variant="ghost" className="bg-secondary ml-px size-8" onClick={() => step(1)} aria-label="Next match" title="Next match">
               <ChevronDown />
             </Button>
           </div>
           <Button size="sm" variant="outline" onClick={jumpFirstError} title="Jump to the first [ERROR] line">
             <AlertCircle className="text-danger" /> First error
           </Button>
-          <label className="text-muted-foreground flex items-center gap-2 text-xs">
+          <label className="field-label flex items-center gap-2">
             <Switch checked={autoScroll} onCheckedChange={setAutoScroll} aria-label="Auto-scroll" />
             Follow
           </label>
@@ -178,7 +179,7 @@ export function LogViewer({ store, tierKeys, tierLabels }: Props) {
           </div>
         )}
       </div>
-      <div className="text-muted-foreground border-t px-3 py-1.5 text-xs tabular-nums">
+      <div className="text-muted-foreground border-t px-5 py-2 text-xs tabular-nums">
         {lines.length.toLocaleString()} lines
         {store.dropped > 0 &&
           ` (oldest ${store.dropped.toLocaleString()} dropped from view; the full log is saved in the run folder)`}

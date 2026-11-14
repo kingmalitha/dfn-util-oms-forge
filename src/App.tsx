@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, ChevronRight, Coffee, FolderOpen, Hammer, Settings as SettingsIcon } from "lucide-react";
+import { ArrowLeft, ChevronRight, Coffee, FolderOpen, Settings as SettingsIcon } from "lucide-react";
 import { TierCard } from "@/components/TierCard";
 import { RunControls } from "@/components/RunControls";
 import { LogViewer } from "@/components/LogViewer";
@@ -61,13 +61,11 @@ function App() {
 
   return (
     <TooltipProvider>
-      <main className="mx-auto flex h-screen max-w-[1500px] flex-col gap-3 p-4">
+      <main className="mx-auto flex h-screen max-w-[1500px] flex-col gap-4 p-6">
         <header className="flex items-center gap-3">
-          <div className="flex items-center gap-2.5">
-            <span className="bg-brand-strong grid size-8 place-items-center rounded-lg text-white shadow-sm">
-              <Hammer className="size-4" />
-            </span>
-            <h1 className="text-base font-semibold tracking-tight">OMS Builder</h1>
+          <div className="flex items-center gap-3">
+            <img src="/oms-forge-logo.svg" alt="" className="h-8 w-auto" />
+            <h1 className="text-sm font-bold tracking-[0.18em] uppercase">OMS Forge</h1>
           </div>
           <div className="bg-border mx-1 h-5 w-px" aria-hidden />
           <Select
@@ -75,7 +73,7 @@ function App() {
             onValueChange={(v) => void b.updateSettings({ activeProfileId: v })}
             disabled={b.running || inSettings}
           >
-            <SelectTrigger aria-label="Active profile" className="h-8 min-w-36 font-medium">
+            <SelectTrigger aria-label="Active profile" className="h-8 min-w-36 text-xs font-semibold tracking-wider uppercase">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -105,7 +103,7 @@ function App() {
         ) : (
           <>
             {noFolders && (
-              <div className="bg-warning/10 border-warning/30 text-warning flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-sm">
+              <div className="bg-card border-warning/30 text-warning flex items-center gap-3 border px-4 py-3 text-sm">
                 <FolderOpen className="size-4 shrink-0" />
                 <span className="flex-1">No tier folders are set for this profile. Choose them in Settings before running a build.</span>
                 <Button size="sm" variant="outline" onClick={() => setPage("settings")}>
@@ -124,8 +122,8 @@ function App() {
                       <div className="flex w-9 shrink-0 items-center justify-center" aria-hidden>
                         <div
                           className={cn(
-                            "h-0.5 flex-1 rounded-full transition-colors",
-                            upstream === "passed" ? "bg-success/70" : upstream === "failed" ? "bg-danger/60" : "bg-border",
+                            "h-px flex-1 transition-colors",
+                            upstream === "passed" ? "bg-success/70" : upstream === "failed" ? "bg-danger/60" : "bg-foreground/20",
                           )}
                         />
                         <ChevronRight
@@ -169,7 +167,7 @@ function App() {
             />
 
             {b.error && (
-              <div role="alert" className="bg-danger/10 border-danger/30 text-danger rounded-xl border px-3.5 py-2 text-sm">
+              <div role="alert" className="bg-card border-danger/30 text-danger border px-4 py-3 text-sm">
                 {b.error}
               </div>
             )}

@@ -23,14 +23,14 @@ export function TestDigest({ tiers, tierKeys, tierLabels, tierPaths, modeArgs, o
   });
   if (shown.length === 0) return null;
   return (
-    <section aria-label="Failed tests" className="bg-card max-h-56 shrink-0 space-y-4 overflow-auto rounded-xl border p-3.5 text-xs shadow-sm">
+    <section aria-label="Failed tests" className="bg-card max-h-56 shrink-0 space-y-5 overflow-auto border p-5 text-xs">
       {shown.map((k) => {
         const r = tiers[k]!;
         const d = r.digest;
         return (
           <div key={k} className="space-y-1.5">
             <div className="flex items-baseline gap-2">
-              <h3 className="text-sm font-semibold">{tierLabels[k]}</h3>
+              <h3 className="panel-title">{tierLabels[k]}</h3>
               {d && (
                 <span className="text-muted-foreground tabular-nums">
                   {d.tests} tests, {d.failures} failures, {d.errors} errors, {d.skipped} skipped
@@ -38,7 +38,7 @@ export function TestDigest({ tiers, tierKeys, tierLabels, tierPaths, modeArgs, o
               )}
             </div>
             {r.crashed && (
-              <div className="text-warning bg-warning/10 border-warning/30 rounded-md border px-2.5 py-2">
+              <div className="text-warning bg-secondary border-warning/30 border px-3 py-2.5">
                 <div className="flex items-center gap-1.5 font-medium">
                   <AlertTriangle className="size-3.5" /> Forked VM crash detected
                 </div>
@@ -58,7 +58,7 @@ export function TestDigest({ tiers, tierKeys, tierLabels, tierPaths, modeArgs, o
             {d?.failed.map((t, i) => {
               const cmd = rerunCommand(t, tierPaths[k], modeArgs, offline);
               return (
-                <div key={i} className="hover:bg-secondary/40 flex items-start gap-2 rounded-md px-1.5 py-1">
+                <div key={i} className="hover:bg-secondary flex items-start gap-2 px-2 py-1.5">
                   <div className="min-w-0 flex-1" title={t.trace}>
                     <span className="text-danger font-mono">
                       {t.className}#{t.method}

@@ -36,9 +36,9 @@ export function RunControls(p: Props) {
     p.onSelection({ kind, tier });
   };
   return (
-    <div className="bg-card flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border p-3 shadow-sm">
+    <div className="bg-card flex flex-wrap items-center gap-x-6 gap-y-4 border p-5">
       <div className="flex flex-col gap-1">
-        <span id="mode-label" className="text-muted-foreground text-[11px] font-medium">
+        <span id="mode-label" className="field-label">
           Build mode
         </span>
         <Tabs value={p.mode} onValueChange={p.onMode}>
@@ -57,7 +57,7 @@ export function RunControls(p: Props) {
 
       {p.mode === CUSTOM_MODE && (
         <div className="flex min-w-48 flex-1 flex-col gap-1">
-          <label htmlFor="custom-args" className="text-muted-foreground text-[11px] font-medium">
+          <label htmlFor="custom-args" className="field-label">
             Maven arguments (added after the mode arguments)
           </label>
           <Input
@@ -66,13 +66,13 @@ export function RunControls(p: Props) {
             onChange={(e) => p.onCustomArgs(e.target.value)}
             disabled={p.running}
             placeholder="-DskipTests -Pfoo"
-            className="h-8 font-mono text-xs"
+            className="font-mono text-xs"
           />
         </div>
       )}
 
       <div className="flex flex-col gap-1">
-        <span className="text-muted-foreground text-[11px] font-medium">Tiers</span>
+        <span className="field-label">Tiers</span>
         <Select value={selValue} onValueChange={onSel} disabled={p.running}>
           <SelectTrigger aria-label="Tiers to build" className="min-w-40">
             <SelectValue />
@@ -95,24 +95,24 @@ export function RunControls(p: Props) {
 
       <label className="flex items-center gap-2 self-end pb-1 text-sm">
         <Switch checked={p.continueOnFailure} disabled={p.running} onCheckedChange={p.onContinueOnFailure} />
-        <span className="text-muted-foreground">Continue after a failed tier</span>
+        <span className="field-label">Continue after a failed tier</span>
       </label>
 
       <div className="ml-auto self-end">
         {p.running ? (
-          <Button variant="destructive" className="h-10 min-w-32 px-6 text-sm font-semibold" onClick={p.onStop}>
+          <Button variant="destructive" className="h-10 min-w-40 px-6" onClick={p.onStop}>
             <Square className="fill-current" /> Stop
           </Button>
         ) : (
-          <Button className="h-10 min-w-32 px-6 text-sm font-semibold" onClick={p.onStart}>
+          <Button className="h-10 min-w-40 px-6" onClick={p.onStart}>
             <Play className="fill-current" /> Run build
           </Button>
         )}
       </div>
 
       <div className="flex basis-full flex-col gap-1">
-        <span className="text-muted-foreground text-[11px] font-medium">Command (per tier, run in the tier folder)</span>
-        <div className="bg-secondary/40 space-y-0.5 rounded-md border px-2.5 py-1.5 font-mono text-xs break-all select-text">
+        <span className="field-label">Command (per tier, run in the tier folder)</span>
+        <div className="bg-secondary space-y-1 px-3 py-2.5 font-mono text-xs break-all select-text">
           {(p.selectedTiers.length ? p.selectedTiers : p.tierKeys).map((k) => (
             <div key={k} className="flex gap-2">
               <span className="text-muted-foreground w-16 shrink-0 font-semibold">{k.toUpperCase()}</span>
