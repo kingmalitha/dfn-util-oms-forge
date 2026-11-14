@@ -4,22 +4,18 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { BUILD_MODES, type BuildMode } from "@/lib/maven";
+import { CUSTOM_MODE, type BuildMode } from "@/lib/maven";
 import type { TierSelection } from "@/lib/runner";
-import type { TierKey } from "@/lib/settings";
-
-const MODE_LABEL: Record<BuildMode, string> = { fast: "Fast", unit: "Unit", it: "IT", custom: "Custom" };
-const MODE_HINT: Record<BuildMode, string> = {
-  fast: "Skips tests (-DskipTests -o)",
-  unit: "Runs unit tests (-o)",
-  it: "Runs integration tests (-PIntegrationTestL1 -o)",
-  custom: "Your own Maven arguments",
-};
+import type { BuildModeConfig, TierKey } from "@/lib/settings";
 
 interface Props {
   tierKeys: readonly TierKey[];
   tierLabels: Record<TierKey, string>;
+  modes: BuildModeConfig[];
   mode: BuildMode;
+  /** Resolved full command per tier for the current mode. */
+  previews: Record<TierKey, string>;
+  selectedTiers: readonly TierKey[];
   onMode: (m: BuildMode) => void;
   customArgs: string;
   onCustomArgs: (s: string) => void;
@@ -45,28 +41,31 @@ export function RunControls(p: Props) {
         <span id="mode-label" className="text-muted-foreground text-[11px] font-medium">
           Build mode
         </span>
-        <Tabs value={p.mode} onValueChange={(v) => p.onMode(v as BuildMode)}>
+        <Tabs value={p.mode} onValueChange={p.onMode}>
           <TabsList aria-labelledby="mode-label">
-            {BUILD_MODES.map((m) => (
-              <TabsTrigger key={m} value={m} disabled={p.running} title={MODE_HINT[m]}>
-                {MODE_LABEL[m]}
+            {p.modes.map((m) => (
+              <TabsTrigger key={m.id} value={m.id} disabled={p.running} title={m.args || "No extra arguments"}>
+                {m.name || "(unnamed)"}
               </TabsTrigger>
             ))}
+            <TabsTrigger value={CUSTOM_MODE} disabled={p.running} title="Your own Maven arguments">
+              Custom
+            </TabsTrigger>
           </TabsList>
         </Tabs>
       </div>
 
-      {p.mode === "custom" && (
+      {p.mode === CUSTOM_MODE && (
         <div className="flex min-w-48 flex-1 flex-col gap-1">
           <label htmlFor="custom-args" className="text-muted-foreground text-[11px] font-medium">
-            Maven arguments (after clean install)
+            Maven arguments (added after the mode arguments)
           </label>
           <Input
             id="custom-args"
             value={p.customArgs}
             onChange={(e) => p.onCustomArgs(e.target.value)}
             disabled={p.running}
-            placeholder="-DskipTests -o -Pfoo"
+            placeholder="-DskipTests -Pfoo"
             className="h-8 font-mono text-xs"
           />
         </div>
@@ -109,6 +108,18 @@ export function RunControls(p: Props) {
             <Play className="fill-current" /> Run build
           </Button>
         )}
+      </div>
+
+      <div className="flex basis-full flex-col gap-1">
+        <span className="text-muted-foreground text-[11px] font-medium">Command (per tier, run in the tier folder)</span>
+        <div className="bg-secondary/40 space-y-0.5 rounded-md border px-2.5 py-1.5 font-mono text-xs break-all select-text">
+          {(p.selectedTiers.length ? p.selectedTiers : p.tierKeys).map((k) => (
+            <div key={k} className="flex gap-2">
+              <span className="text-muted-foreground w-16 shrink-0 font-semibold">{k.toUpperCase()}</span>
+              <span>{p.previews[k]}</span>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

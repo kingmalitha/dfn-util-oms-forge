@@ -10,10 +10,13 @@ interface Props {
   tierLabels: Record<TierKey, string>;
   /** Absolute tier folders, used to prefix copied rerun commands with `cd`. */
   tierPaths: Record<TierKey, string>;
+  /** Args of the build mode last run (e.g. the IT profile), reused in rerun commands. */
+  modeArgs: string;
+  offline: boolean;
 }
 
 /** Failed tests per tier (from surefire/failsafe reports) and crash files, with copy-rerun actions. */
-export function TestDigest({ tiers, tierKeys, tierLabels, tierPaths }: Props) {
+export function TestDigest({ tiers, tierKeys, tierLabels, tierPaths, modeArgs, offline }: Props) {
   const shown = tierKeys.filter((k) => {
     const r = tiers[k];
     return r && ((r.digest && r.digest.failed.length > 0) || r.crashed);
@@ -53,7 +56,7 @@ export function TestDigest({ tiers, tierKeys, tierLabels, tierPaths }: Props) {
               </div>
             )}
             {d?.failed.map((t, i) => {
-              const cmd = rerunCommand(t, tierPaths[k]);
+              const cmd = rerunCommand(t, tierPaths[k], modeArgs, offline);
               return (
                 <div key={i} className="hover:bg-secondary/40 flex items-start gap-2 rounded-md px-1.5 py-1">
                   <div className="min-w-0 flex-1" title={t.trace}>

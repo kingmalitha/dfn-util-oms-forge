@@ -13,15 +13,15 @@ interface Props {
   label: string;
   /** Absolute tier folder. */
   path: string;
-  /** Position in the chain, shown to make the build order obvious. */
-  step: number;
+  /** Tier role in caps (CORE, COUNTRY, CUSTOM). */
+  role: string;
   selected: boolean;
   result?: TierResult;
   /** Re-render each second while running so the duration ticks. */
   now: number;
 }
 
-export function TierCard({ label, path, step, selected, result, now }: Props) {
+export function TierCard({ label, path, role, selected, result, now }: Props) {
   const status = result?.status ?? "idle";
   const tone = STATUS_TONE[status];
   const duration = status === "running" && result?.startedAt ? now - result.startedAt : result?.durationMs;
@@ -39,7 +39,7 @@ export function TierCard({ label, path, step, selected, result, now }: Props) {
       <span className={cn("absolute inset-y-0 left-0 w-1", tone.dot)} aria-hidden />
       <div className="flex items-start justify-between gap-2 pl-1.5">
         <div className="min-w-0">
-          <div className="text-muted-foreground text-[11px] font-medium">Step {step}{selected ? "" : " (not selected)"}</div>
+          <div className="text-muted-foreground text-[11px] font-semibold tracking-wider">{role}{selected ? "" : " (not selected)"}</div>
           <h2 className="truncate text-base leading-tight font-semibold" title={label}>
             {label}
           </h2>

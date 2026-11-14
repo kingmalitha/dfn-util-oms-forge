@@ -1,5 +1,9 @@
-export const BUILD_MODES = ["fast", "unit", "it", "custom"] as const;
-export type BuildMode = (typeof BUILD_MODES)[number];
+import type { BuildModeConfig, Settings } from "./settings";
+
+/** Id of the built-in free-form mode (args typed on the run screen). */
+export const CUSTOM_MODE = "custom";
+/** A configured mode id, or CUSTOM_MODE. */
+export type BuildMode = string;
 
 /** Split an argument string on whitespace, honouring single/double quotes. */
 export function splitArgs(input: string): string[] {
@@ -10,18 +14,36 @@ export function splitArgs(input: string): string[] {
   return out;
 }
 
-const MODE_ARGS: Record<Exclude<BuildMode, "custom">, string[]> = {
-  fast: ["-DskipTests", "-o"],
-  unit: ["-o"],
-  it: ["-PIntegrationTestL1", "-o"],
-};
+type MavenConfig = Pick<Settings, "buildBase" | "offline" | "buildModes">;
+
+export function findMode(cfg: MavenConfig, id: BuildMode): BuildModeConfig | undefined {
+  return cfg.buildModes.find((m) => m.id === id);
+}
 
 /**
- * Maven arguments for one tier. Every mode runs `clean install` (batch mode, so no ANSI colours).
- * Order: mode args, then the tier's saved extra args, then the free-form custom args.
+ * Maven arguments for one tier: `-B` + base goals, mode args, `-o` (if offline), the tier's saved
+ * extra args, then free-form custom args. `-B` (batch mode) avoids ANSI colours in the logs.
  */
-export function buildMavenArgs(mode: BuildMode, tierExtraArgs: string, customArgs = ""): string[] {
-  const modeArgs = mode === "custom" ? [] : MODE_ARGS[mode];
-  const custom = mode === "custom" ? splitArgs(customArgs) : [];
-  return ["-B", "clean", "install", ...modeArgs, ...splitArgs(tierExtraArgs), ...custom];
+export function buildMavenArgs(cfg: MavenConfig, mode: BuildMode, tierExtraArgs: string, customArgs = ""): string[] {
+  const isCustom = mode === CUSTOM_MODE;
+  const modeArgs = isCustom ? [] : splitArgs(findMode(cfg, mode)?.args ?? "");
+  return [
+    "-B",
+    ...splitArgs(cfg.buildBase),
+    ...modeArgs,
+    ...(cfg.offline ? ["-o"] : []),
+    ...splitArgs(tierExtraArgs),
+    ...(isCustom ? splitArgs(customArgs) : []),
+  ];
+}
+
+/** Full command line text; `tierExtraArgs` may be a placeholder such as "<tier extraArgs>". */
+export function formatCommand(args: string[]): string {
+  return `mvn ${args.join(" ")}`;
+}
+
+/** Profile args (`-P...`, `-D...`) of a mode, for reuse in rerun commands. */
+export function modeArgsText(cfg: MavenConfig, mode: BuildMode): string {
+  const m = findMode(cfg, mode);
+  return m ? m.args.trim() : "";
 }

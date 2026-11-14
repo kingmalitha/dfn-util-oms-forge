@@ -3,8 +3,8 @@ import { exists } from "@tauri-apps/plugin-fs";
 import { TIER_KEYS, getActiveProfile, getProfileJdk, tierPath, type Settings, type TierKey } from "./settings";
 import { collectTierDigest, type ReportDigest } from "./reports";
 import { collectCrashFiles, isCrashLine, type CrashFile } from "./crash";
-import { LineDecoder, decodeBytes } from "./decode";
-import { buildMavenArgs, type BuildMode } from "./maven";
+import { LineDecoder, decodeBytes, toBytes } from "./decode";
+import { buildMavenArgs, formatCommand, type BuildMode } from "./maven";
 
 export type TierStatus = "idle" | "running" | "passed" | "failed" | "skipped" | "cancelled";
 
@@ -90,8 +90,8 @@ export async function verifyJava(javaHome: string, mavenHome: string): Promise<{
     env: buildEnv(javaHome, mavenHome),
     encoding: "raw",
   }).execute();
-  const stderr = decodeBytes(out.stderr);
-  const stdout = decodeBytes(out.stdout);
+  const stderr = decodeBytes(toBytes(out.stderr));
+  const stdout = decodeBytes(toBytes(out.stdout));
   if (out.code !== 0) throw new Error(`java -version exited with ${out.code}: ${stderr || stdout}`);
   // java prints its version on stderr.
   const text = (stderr || stdout).trim();
@@ -173,8 +173,8 @@ export class BuildRun {
 
   private async runTier(tier: TierKey, cwd: string, extraArgs: string): Promise<boolean> {
     const { settings, opts } = this;
-    const args = buildMavenArgs(opts.mode, extraArgs, opts.customArgs);
-    const command = `mvn ${args.join(" ")}`;
+    const args = buildMavenArgs(settings, opts.mode, extraArgs, opts.customArgs);
+    const command = formatCommand(args);
     const startedAt = Date.now();
     this.update(tier, { status: "running", startedAt, command, path: cwd });
     const log = (line: string, stream: LogStream) => opts.onLog?.(tier, line, stream);

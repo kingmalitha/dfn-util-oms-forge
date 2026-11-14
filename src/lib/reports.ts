@@ -98,13 +98,15 @@ export async function collectTierDigest(tierDir: string): Promise<ReportDigest> 
   return total;
 }
 
-/** `mvn -pl <module> test -Dtest=Class#method` for one failed test (failsafe uses verify/-Dit.test). */
-export function rerunCommand(t: FailedTest, tierDir?: string): string {
+/**
+ * `mvn -pl <module> test -Dtest=Class#method` for one failed test (failsafe uses verify/-Dit.test).
+ * `modeArgs` are the args of the build mode that was used (e.g. the IT profile); `offline` adds -o.
+ */
+export function rerunCommand(t: FailedTest, tierDir?: string, modeArgs = "", offline = true): string {
   const cd = tierDir ? `cd /d "${tierDir}" && ` : "";
   const pl = t.module ? `-pl ${t.module} ` : "";
   const simple = t.className.split(".").pop() ?? t.className;
-  if (t.source === "failsafe") {
-    return `${cd}mvn ${pl}verify -PIntegrationTestL1 -o -Dit.test=${simple}#${t.method}`;
-  }
-  return `${cd}mvn ${pl}test -o -Dtest=${simple}#${t.method}`;
+  const extra = `${modeArgs.trim() ? ` ${modeArgs.trim()}` : ""}${offline ? " -o" : ""}`;
+  if (t.source === "failsafe") return `${cd}mvn ${pl}verify${extra} -Dit.test=${simple}#${t.method}`;
+  return `${cd}mvn ${pl}test${extra} -Dtest=${simple}#${t.method}`;
 }

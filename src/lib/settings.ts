@@ -29,6 +29,14 @@ export interface Profile {
   tiers: Record<TierKey, TierConfig>;
 }
 
+export interface BuildModeConfig {
+  id: string;
+  /** Label shown on the run screen. */
+  name: string;
+  /** Extra Maven arguments for this mode, e.g. "-DskipTests". */
+  args: string;
+}
+
 export interface Settings {
   profiles: Profile[];
   activeProfileId: string;
@@ -38,6 +46,12 @@ export interface Settings {
   mavenHome: string;
   /** Continue with later tiers after a failed tier. */
   continueOnFailure: boolean;
+  /** Goals after `-B`, shared by every mode. */
+  buildBase: string;
+  /** Append `-o` (offline) to every build. */
+  offline: boolean;
+  /** Selectable build modes (the free-form "Custom" mode is always available). */
+  buildModes: BuildModeConfig[];
 }
 
 export const DEFAULT_JDK: Jdk = {
@@ -57,12 +71,21 @@ export const SFC_PROFILE: Profile = {
   },
 };
 
+export const DEFAULT_BUILD_MODES: BuildModeConfig[] = [
+  { id: "fast", name: "Fast", args: "-DskipTests" },
+  { id: "unit", name: "Unit", args: "" },
+  { id: "it", name: "IT", args: "-PIntegrationTestL1" },
+];
+
 export const DEFAULT_SETTINGS: Settings = {
   profiles: [SFC_PROFILE],
   activeProfileId: SFC_PROFILE.id,
   jdks: [DEFAULT_JDK],
   mavenHome: "C:\\Program Files\\apache-maven-3.8.4",
   continueOnFailure: false,
+  buildBase: "clean install",
+  offline: true,
+  buildModes: DEFAULT_BUILD_MODES,
 };
 
 const STORE_FILE = "settings.json";
@@ -136,6 +159,12 @@ export function normalizeSettings(raw: StoredSettings | undefined): Settings {
     jdks,
     mavenHome: raw.mavenHome ?? d.mavenHome,
     continueOnFailure: raw.continueOnFailure ?? d.continueOnFailure,
+    buildBase: raw.buildBase ?? d.buildBase,
+    offline: raw.offline ?? d.offline,
+    // Migration: seed the defaults when modes were never stored.
+    buildModes: Array.isArray(raw.buildModes)
+      ? raw.buildModes.map((m) => ({ id: m.id || crypto.randomUUID(), name: m.name ?? "", args: m.args ?? "" }))
+      : d.buildModes,
   };
 }
 
@@ -169,6 +198,11 @@ export function newJdk(name = "New JDK"): Jdk {
 /** JDK selected by a profile (falls back to the first JDK). */
 export function getProfileJdk(settings: Settings, profile: Profile): Jdk | undefined {
   return settings.jdks.find((j) => j.id === profile.jdkId) ?? settings.jdks[0];
+}
+
+/** Role shown on tier cards, derived from the key (CORE, COUNTRY, CUSTOM). */
+export function tierRole(key: TierKey): string {
+  return key.toUpperCase();
 }
 
 /** Absolute path of a tier folder. */

@@ -1,12 +1,14 @@
 import { useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { CheckCircle2, Coffee, FolderOpen, Layers, Package, Plus, Trash2, XCircle } from "lucide-react";
+import { CheckCircle2, Coffee, FolderOpen, Layers, Package, Plus, Terminal, Trash2, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { buildMavenArgs, formatCommand } from "@/lib/maven";
 import { verifyJava } from "@/lib/runner";
 import { TIER_KEYS, basename, newJdk, newProfile, type Jdk, type Profile, type Settings } from "@/lib/settings";
 import { cn } from "@/lib/utils";
@@ -118,6 +120,9 @@ export function SettingsPage({ settings, onSave }: Props) {
         profiles: draft.profiles,
         activeProfileId: draft.activeProfileId,
         mavenHome: draft.mavenHome,
+        buildBase: draft.buildBase,
+        offline: draft.offline,
+        buildModes: draft.buildModes,
       });
       setSaved(true);
     } catch (e) {
@@ -137,6 +142,9 @@ export function SettingsPage({ settings, onSave }: Props) {
           </TabsTrigger>
           <TabsTrigger value="maven">
             <Package className="size-3.5" /> Maven
+          </TabsTrigger>
+          <TabsTrigger value="commands">
+            <Terminal className="size-3.5" /> Build commands
           </TabsTrigger>
         </TabsList>
         <div className="ml-auto flex items-center gap-3">
@@ -219,6 +227,71 @@ export function SettingsPage({ settings, onSave }: Props) {
             <Field label="Maven home" hint="The folder that contains bin/mvn.cmd.">
               <PathInput value={draft.mavenHome} onChange={(v) => edit((d) => void (d.mavenHome = v))} />
             </Field>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="commands" className="mx-auto max-w-4xl">
+          <SectionHead
+            title="Build commands"
+            desc="Every build runs mvn -B, the base goals, the mode's arguments, -o if offline, then the tier's extra args. Custom mode (free-form args on the run screen) is always available."
+            action={
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => edit((d) => void d.buildModes.push({ id: crypto.randomUUID(), name: "New mode", args: "" }))}
+              >
+                <Plus /> Add mode
+              </Button>
+            }
+          />
+          <div className="bg-card mb-4 grid grid-cols-1 items-end gap-4 rounded-xl border p-4 md:grid-cols-[1fr_auto]">
+            <Field label="Base goals" hint="Placed after -B for every mode.">
+              <Input
+                value={draft.buildBase}
+                onChange={(e) => edit((d) => void (d.buildBase = e.target.value))}
+                className="font-mono text-xs"
+                placeholder="clean install"
+              />
+            </Field>
+            <label className="flex items-center gap-2 pb-1.5 text-sm">
+              <Switch checked={draft.offline} onCheckedChange={(v) => edit((d) => void (d.offline = v))} />
+              <span>Offline (-o)</span>
+            </label>
+          </div>
+          <div className="space-y-3">
+            {draft.buildModes.map((m) => (
+              <div key={m.id} className="bg-card space-y-2 rounded-xl border p-4">
+                <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[10rem_1fr_auto]">
+                  <Field label="Name">
+                    <Input
+                      value={m.name}
+                      onChange={(e) => edit((d) => void (d.buildModes.find((x) => x.id === m.id)!.name = e.target.value))}
+                    />
+                  </Field>
+                  <Field label="Arguments">
+                    <Input
+                      value={m.args}
+                      onChange={(e) => edit((d) => void (d.buildModes.find((x) => x.id === m.id)!.args = e.target.value))}
+                      className="font-mono text-xs"
+                      placeholder="-DskipTests"
+                    />
+                  </Field>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label="Delete mode"
+                    title={draft.buildModes.length <= 1 ? "At least one mode is required" : "Delete mode"}
+                    disabled={draft.buildModes.length <= 1}
+                    onClick={() => edit((d) => void (d.buildModes = d.buildModes.filter((x) => x.id !== m.id)))}
+                  >
+                    <Trash2 />
+                  </Button>
+                </div>
+                <div className="text-muted-foreground bg-secondary/40 rounded-md border px-2.5 py-1.5 font-mono text-xs break-all">
+                  {formatCommand(buildMavenArgs(draft, m.id, "")).replace(/$/, " <tier extraArgs>")}
+                </div>
+              </div>
+            ))}
           </div>
         </TabsContent>
 

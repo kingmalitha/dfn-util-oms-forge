@@ -19,6 +19,7 @@ export function useBuild() {
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<RunResult | null>(null);
   const [runDir, setRunDir] = useState<string>("");
+  const [ranOptions, setRanOptions] = useState<StartOptions | null>(null);
   const [error, setError] = useState<string>("");
   const store = useRef(new LogStore()).current;
   const current = useRef<BuildRun | null>(null);
@@ -53,6 +54,7 @@ export function useBuild() {
       if (!settings || current.current) return;
       setError("");
       setResult(null);
+      setRanOptions(o);
       setTiers({});
       store.clear();
       setRunning(true);
@@ -100,5 +102,5 @@ export function useBuild() {
 
   const cancel = useCallback(() => void current.current?.cancel(), []);
 
-  return { settings, java, jdk: activeJdk, tiers, running, result, runDir, error, store, start, cancel, updateSettings, tierKeys: TIER_KEYS };
+  return { settings, java, jdk: activeJdk, tiers, running, result, runDir, ranOptions, error, store, start, cancel, updateSettings, tierKeys: TIER_KEYS };
 }

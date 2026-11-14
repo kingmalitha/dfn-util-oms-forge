@@ -13,13 +13,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useBuild } from "@/lib/useBuild";
 import { selectedTiers, type TierSelection } from "@/lib/runner";
-import { getActiveProfile, tierLabel, tierPath, type TierKey } from "@/lib/settings";
-import type { BuildMode } from "@/lib/maven";
+import { getActiveProfile, tierLabel, tierPath, tierRole, type TierKey } from "@/lib/settings";
+import { CUSTOM_MODE, buildMavenArgs, formatCommand, modeArgsText, splitArgs, type BuildMode } from "@/lib/maven";
 import { cn } from "@/lib/utils";
 
 function App() {
   const b = useBuild();
-  const [mode, setMode] = useState<BuildMode>("fast");
+  const [mode, setMode] = useState<BuildMode>("");
   const [customArgs, setCustomArgs] = useState("");
   const [selection, setSelection] = useState<TierSelection>({ kind: "all" });
   const [page, setPage] = useState<"dashboard" | "settings">("dashboard");
@@ -35,6 +35,13 @@ function App() {
     return <main className="text-muted-foreground p-6 text-sm">{b.error || "Loading settings..."}</main>;
   }
   const profile = getActiveProfile(b.settings);
+  const modes = b.settings.buildModes;
+  // Fall back to the first configured mode if the selection no longer exists.
+  const activeMode = mode === CUSTOM_MODE || modes.some((m) => m.id === mode) ? mode : (modes[0]?.id ?? CUSTOM_MODE);
+  const previewArgs = (k: TierKey) => buildMavenArgs(b.settings!, activeMode, profile.tiers[k].extraArgs, customArgs);
+  const previews = Object.fromEntries(b.tierKeys.map((k) => [k, formatCommand(previewArgs(k))])) as Record<TierKey, string>;
+  const ranMode = b.ranOptions?.mode ?? activeMode;
+  const rerunModeArgs = ranMode === CUSTOM_MODE ? splitArgs(b.ranOptions?.customArgs ?? "").join(" ") : modeArgsText(b.settings, ranMode);
   // Labels and paths come from profile data, never hard-coded.
   const tierLabels = Object.fromEntries(b.tierKeys.map((k) => [k, tierLabel(profile, k)])) as Record<TierKey, string>;
   const tierPaths = Object.fromEntries(b.tierKeys.map((k) => [k, tierPath(profile, k)])) as Record<TierKey, string>;
@@ -132,7 +139,7 @@ function App() {
                     <TierCard
                       label={tierLabels[k]}
                       path={tierPaths[k]}
-                      step={i + 1}
+                      role={tierRole(k)}
                       selected={selected.includes(k)}
                       result={b.tiers[k]}
                       now={now}
@@ -145,8 +152,11 @@ function App() {
             <RunControls
               tierKeys={b.tierKeys}
               tierLabels={tierLabels}
-              mode={mode}
+              modes={modes}
+              mode={activeMode}
               onMode={setMode}
+              previews={previews}
+              selectedTiers={selected}
               customArgs={customArgs}
               onCustomArgs={setCustomArgs}
               selection={selection}
@@ -154,7 +164,7 @@ function App() {
               continueOnFailure={b.settings.continueOnFailure}
               onContinueOnFailure={(v) => void b.updateSettings({ continueOnFailure: v })}
               running={b.running}
-              onStart={() => void b.start({ mode, customArgs, selection })}
+              onStart={() => void b.start({ mode: activeMode, customArgs, selection })}
               onStop={b.cancel}
             />
 
@@ -178,7 +188,7 @@ function App() {
               </div>
             )}
 
-            <TestDigest tiers={b.tiers} tierKeys={b.tierKeys} tierLabels={tierLabels} tierPaths={tierPaths} />
+            <TestDigest tiers={b.tiers} tierKeys={b.tierKeys} tierLabels={tierLabels} tierPaths={tierPaths} modeArgs={rerunModeArgs} offline={b.settings.offline} />
 
             <LogViewer store={b.store} tierKeys={b.tierKeys} tierLabels={tierLabels} />
           </>
