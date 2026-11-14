@@ -1,0 +1,194 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Capability for the main window",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "dialog:allow-open",
+    "notification:default",
+    "store:default",
+    {
+      "identifier": "fs:allow-read-file",
+      "allow": [
+        {
+          "path": "**"
+        }
+      ]
+    },
+    {
+      "identifier": "fs:allow-read-dir",
+      "allow": [
+        {
+          "path": "**"
+        }
+      ]
+    },
+    {
+      "identifier": "fs:allow-read-text-file",
+      "allow": [
+        {
+          "path": "**"
+        }
+      ]
+    },
+    {
+      "identifier": "fs:allow-exists",
+      "allow": [
+        {
+          "path": "**"
+        }
+      ]
+    },
+    {
+      "identifier": "fs:allow-stat",
+      "allow": [
+        {
+          "path": "**"
+        }
+      ]
+    },
+    {
+      "identifier": "fs:allow-mkdir",
+      "allow": [
+        {
+          "path": "$APPDATA"
+        },
+        {
+          "path": "$APPDATA/**"
+        }
+      ]
+    },
+    {
+      "identifier": "fs:allow-write-file",
+      "allow": [
+        {
+          "path": "$APPDATA"
+        },
+        {
+          "path": "$APPDATA/**"
+        }
+      ]
+    },
+    {
+      "identifier": "fs:allow-write-text-file",
+      "allow": [
+        {
+          "path": "$APPDATA"
+        },
+        {
+          "path": "$APPDATA/**"
+        }
+      ]
+    },
+    {
+      "identifier": "fs:allow-remove",
+      "allow": [
+        {
+          "path": "$APPDATA"
+        },
+        {
+          "path": "$APPDATA/**"
+        }
+      ]
+    },
+    "shell:allow-kill",
+    "shell:allow-stdin-write",
+    {
+      "identifier": "shell:allow-execute",
+      "allow": [
+        {
+          "name": "mvn",
+          "cmd": "mvn.cmd",
+          "args": true
+        },
+        {
+          "name": "java",
+          "cmd": "java",
+          "args": true
+        },
+        {
+          "name": "taskkill",
+          "cmd": "taskkill",
+          "args": [
+            "/PID",
+            {
+              "validator": "^[0-9]+$"
+            },
+            "/T",
+            "/F"
+          ]
+        },
+        {
+          "name": "git-status",
+          "cmd": "git",
+          "args": [
+            "status",
+            {
+              "validator": "^--(porcelain(=v1)?|branch|short)$"
+            }
+          ]
+        },
+        {
+          "name": "git-rev-parse",
+          "cmd": "git",
+          "args": [
+            "rev-parse",
+            {
+              "validator": "^(--abbrev-ref|--short|--show-toplevel|HEAD|@[{]u[}])$"
+            }
+          ]
+        },
+        {
+          "name": "git-log",
+          "cmd": "git",
+          "args": [
+            "log",
+            {
+              "validator": "^(-[0-9]+|--oneline|--format=[A-Za-z0-9_%]+|--pretty=[A-Za-z0-9_%]+)$"
+            }
+          ]
+        },
+        {
+          "name": "git-branch",
+          "cmd": "git",
+          "args": [
+            "branch",
+            {
+              "validator": "^(--show-current|-vv|--list)$"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "identifier": "shell:allow-spawn",
+      "allow": [
+        {
+          "name": "mvn",
+          "cmd": "mvn.cmd",
+          "args": true
+        },
+        {
+          "name": "java",
+          "cmd": "java",
+          "args": true
+        },
+        {
+          "name": "taskkill",
+          "cmd": "taskkill",
+          "args": [
+            "/PID",
+            {
+              "validator": "^[0-9]+$"
+            },
+            "/T",
+            "/F"
+          ]
+        }
+      ]
+    }
+  ]
+}
