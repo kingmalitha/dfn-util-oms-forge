@@ -1,2 +1,210 @@
-// TODO: implement (see PLAN.md)
-export {};
+import { Command, type Child } from "@tauri-apps/plugin-shell";
+import { exists } from "@tauri-apps/plugin-fs";
+import { TIER_KEYS, getActiveProfile, tierPath, type Settings, type TierKey } from "./settings";
+import { buildMavenArgs, type BuildMode } from "./maven";
+
+export type TierStatus = "idle" | "running" | "passed" | "failed" | "skipped" | "cancelled";
+
+export type TierSelection =
+  | { kind: "all" }
+  | { kind: "from"; tier: TierKey }
+  | { kind: "single"; tier: TierKey };
+
+export interface TierResult {
+  tier: TierKey;
+  status: TierStatus;
+  /** Epoch ms; set when the tier starts. */
+  startedAt?: number;
+  durationMs?: number;
+  /** Exit code of mvn, when it ran to completion. */
+  exitCode?: number | null;
+  /** Short failure reason (Maven's failed goal, or a spawn/preflight error). */
+  reason?: string;
+  /** The command line that was run, for display. */
+  command?: string;
+}
+
+export type LogStream = "stdout" | "stderr" | "info";
+
+export interface RunOptions {
+  mode: BuildMode;
+  /** Free-form Maven arguments, used when mode is "custom". */
+  customArgs?: string;
+  selection: TierSelection;
+  /** Called whenever a tier's result changes (status, duration, reason). */
+  onTier?: (result: TierResult) => void;
+  /** Called per output line. tier is null for run-level messages (e.g. java -version). */
+  onLog?: (tier: TierKey | null, line: string, stream: LogStream) => void;
+}
+
+export interface RunResult {
+  status: "passed" | "failed" | "cancelled";
+  tiers: TierResult[];
+  javaVersion?: string;
+}
+
+/** Tiers to build, in build order, for a selection. */
+export function selectedTiers(sel: TierSelection): TierKey[] {
+  if (sel.kind === "all") return [...TIER_KEYS];
+  if (sel.kind === "single") return [sel.tier];
+  return TIER_KEYS.slice(TIER_KEYS.indexOf(sel.tier));
+}
+
+// Fallback so cmd.exe and system tools resolve; JDK and Maven bins go first.
+const SYSTEM_PATH = "C:\\Windows\\System32;C:\\Windows";
+
+/** Environment for spawned processes: JAVA_HOME and PATH with the JDK and Maven first. */
+export function buildEnv(settings: Settings): Record<string, string> {
+  const javaBin = `${settings.javaHome.replace(/[\\/]+$/, "")}\\bin`;
+  const mvnBin = `${settings.mavenHome.replace(/[\\/]+$/, "")}\\bin`;
+  return {
+    JAVA_HOME: settings.javaHome,
+    MAVEN_HOME: settings.mavenHome,
+    PATH: `${javaBin};${mvnBin};${SYSTEM_PATH}`,
+  };
+}
+
+/** Run `java -version` with the configured environment; returns its first line. Throws if it fails. */
+export async function verifyJava(settings: Settings): Promise<string> {
+  const out = await Command.create("java", ["-version"], { env: buildEnv(settings) }).execute();
+  if (out.code !== 0) throw new Error(`java -version exited with ${out.code}: ${out.stderr || out.stdout}`);
+  // java prints its version on stderr.
+  const text = (out.stderr || out.stdout).trim();
+  return text.split(/\r?\n/)[0] ?? text;
+}
+
+/** Pull a short failure reason out of Maven [ERROR] lines. */
+function failureReason(errors: string[]): string | undefined {
+  const goal = errors.find((l) => l.startsWith("[ERROR] Failed to execute goal"));
+  const line =
+    goal ?? errors.find((l) => /^\[ERROR\]\s+\S/.test(l) && !/^\[ERROR\]\s+(->|For more|Re-run|To see|Help)/.test(l));
+  return line?.replace(/^\[ERROR\]\s*/, "");
+}
+
+export class BuildRun {
+  private cancelled = false;
+  private child: Child | null = null;
+  private tiers = new Map<TierKey, TierResult>();
+
+  constructor(
+    private settings: Settings,
+    private opts: RunOptions,
+  ) {}
+
+  private update(tier: TierKey, patch: Partial<TierResult>): void {
+    const next = { ...this.tiers.get(tier)!, ...patch };
+    this.tiers.set(tier, next);
+    this.opts.onTier?.(next);
+  }
+
+  /** Stop the run: kill the running Maven process tree; remaining tiers are skipped. */
+  async cancel(): Promise<void> {
+    this.cancelled = true;
+    const pid = this.child?.pid;
+    if (pid === undefined) return;
+    await Command.create("taskkill", ["/PID", String(pid), "/T", "/F"]).execute();
+  }
+
+  async start(): Promise<RunResult> {
+    const { settings, opts } = this;
+    const profile = getActiveProfile(settings);
+    const selected = selectedTiers(opts.selection);
+    for (const t of TIER_KEYS) {
+      this.tiers.set(t, { tier: t, status: "idle" });
+      opts.onTier?.(this.tiers.get(t)!);
+    }
+    const results = () => TIER_KEYS.map((t) => this.tiers.get(t)!);
+
+    let javaVersion: string;
+    try {
+      javaVersion = await verifyJava(settings);
+      opts.onLog?.(null, `JAVA_HOME=${settings.javaHome}`, "info");
+      opts.onLog?.(null, javaVersion, "info");
+    } catch (e) {
+      const reason = `JDK check failed: ${e instanceof Error ? e.message : String(e)}`;
+      opts.onLog?.(null, reason, "info");
+      for (const t of selected) this.update(t, { status: "skipped", reason });
+      return { status: "failed", tiers: results() };
+    }
+
+    let failed = false;
+    for (const tier of selected) {
+      if (this.cancelled || (failed && !settings.continueOnFailure)) {
+        this.update(tier, { status: "skipped" });
+        continue;
+      }
+      const ok = await this.runTier(tier, tierPath(profile, tier), profile.tiers[tier].extraArgs);
+      if (!ok) failed = true;
+    }
+
+    const status = this.cancelled ? "cancelled" : failed ? "failed" : "passed";
+    return { status, tiers: results(), javaVersion };
+  }
+
+  private async runTier(tier: TierKey, cwd: string, extraArgs: string): Promise<boolean> {
+    const { settings, opts } = this;
+    const args = buildMavenArgs(opts.mode, extraArgs, opts.customArgs);
+    const command = `mvn ${args.join(" ")}`;
+    const startedAt = Date.now();
+    this.update(tier, { status: "running", startedAt, command });
+    const log = (line: string, stream: LogStream) => opts.onLog?.(tier, line, stream);
+    const finish = (status: TierStatus, patch: Partial<TierResult> = {}) =>
+      this.update(tier, { status, durationMs: Date.now() - startedAt, ...patch });
+
+    if (!(await exists(cwd).catch(() => false))) {
+      const reason = `Tier folder not found: ${cwd}`;
+      log(reason, "info");
+      finish("failed", { reason });
+      return false;
+    }
+    log(`> ${cwd}`, "info");
+    log(`> ${command}`, "info");
+
+    const errors: string[] = [];
+    const cmd = Command.create("mvn", args, { cwd, env: buildEnv(settings) });
+    const onLine = (stream: LogStream) => (line: string) => {
+      if (line.startsWith("[ERROR]")) errors.push(line);
+      log(line, stream);
+    };
+    cmd.stdout.on("data", onLine("stdout"));
+    cmd.stderr.on("data", onLine("stderr"));
+
+    const outcome = await new Promise<{ code: number | null } | { error: string }>((resolve) => {
+      cmd.on("close", ({ code }) => resolve({ code }));
+      cmd.on("error", (error) => resolve({ error }));
+      cmd.spawn().then(
+        (child) => {
+          this.child = child;
+          // Cancel requested while spawning: kill straight away.
+          if (this.cancelled) void this.cancel();
+        },
+        (e) => resolve({ error: e instanceof Error ? e.message : String(e) }),
+      );
+    });
+    this.child = null;
+
+    if ("error" in outcome) {
+      log(outcome.error, "info");
+      finish("failed", { reason: outcome.error });
+      return false;
+    }
+    if (this.cancelled) {
+      finish("cancelled", { exitCode: outcome.code });
+      return false;
+    }
+    if (outcome.code === 0) {
+      finish("passed", { exitCode: 0 });
+      return true;
+    }
+    finish("failed", {
+      exitCode: outcome.code,
+      reason: failureReason(errors) ?? `mvn exited with code ${outcome.code}`,
+    });
+    return false;
+  }
+}
+
+/** Create a run; call `.start()` to execute and `.cancel()` to stop it. */
+export function createRun(settings: Settings, opts: RunOptions): BuildRun {
+  return new BuildRun(settings, opts);
+}

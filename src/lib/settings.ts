@@ -33,7 +33,7 @@ export interface Settings {
 export const SFC_PROFILE: Profile = {
   id: "sfc",
   name: "SFC",
-  root: "D:\PROJECTS\OMS\WORKSPACES\SFC",
+  root: "D:\\PROJECTS\\OMS\\WORKSPACES\\SFC",
   tiers: {
     core: { folder: "gbl_x_ntpoms", extraArgs: "" },
     country: { folder: "sa_x_ntpoms", extraArgs: "-DforkCount=0" },
@@ -44,8 +44,8 @@ export const SFC_PROFILE: Profile = {
 export const DEFAULT_SETTINGS: Settings = {
   profiles: [SFC_PROFILE],
   activeProfileId: SFC_PROFILE.id,
-  javaHome: "C:\Users\malithab\scoop\apps\openjdk8-redhat\current",
-  mavenHome: "C:\Program Files\apache-maven-3.8.4",
+  javaHome: "C:\\Users\\malithab\\scoop\\apps\\openjdk8-redhat\\current",
+  mavenHome: "C:\\Program Files\\apache-maven-3.8.4",
   continueOnFailure: false,
 };
 
@@ -125,5 +125,5 @@ export function newProfile(name = "New profile"): Profile {
 /** Absolute path of a tier folder: root + folder, using the root's separator. */
 export function tierPath(profile: Profile, key: TierKey): string {
   const sep = profile.root.includes("/") && !profile.root.includes("\\") ? "/" : "\\";
-  return `${profile.root.replace(/[\/]+$/, "")}${sep}${profile.tiers[key].folder}`;
+  return `${profile.root.replace(/[\\/]+$/, "")}${sep}${profile.tiers[key].folder}`;
 }
