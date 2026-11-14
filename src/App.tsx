@@ -17,7 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useBuild } from "@/lib/useBuild";
-import type { RunRecord } from "@/lib/history";
+import { lastTierDuration, listRuns, type RunRecord } from "@/lib/history";
 import { selectedTiers, type TierSelection } from "@/lib/runner";
 import { reportHasProblems } from "@/lib/versionCheck";
 import { getActiveProfile, tierLabel, tierPath, tierRole, type TierKey } from "@/lib/settings";
@@ -29,6 +29,8 @@ function App() {
   const [mode, setMode] = useState<BuildMode>("");
   const [customArgs, setCustomArgs] = useState("");
   const [selection, setSelection] = useState<TierSelection>({ kind: "all" });
+  const [skipPackaging, setSkipPackaging] = useState(false);
+  const [pastRuns, setPastRuns] = useState<RunRecord[]>([]);
   const [page, setPage] = useState<"dashboard" | "settings" | "history">("dashboard");
   const [now, setNow] = useState(Date.now());
   const [dialog, setDialog] = useState<"prerun" | "details" | null>(null);
@@ -81,6 +83,12 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingRerun, running, page, activeProfileId, mode, selKey]);
 
+  // Saved runs feed the "last time" text on the tier cards; reload after each run and when returning to the dashboard.
+  useEffect(() => {
+    if (running || page !== "dashboard") return;
+    listRuns("", 50).then(setPastRuns, () => setPastRuns([]));
+  }, [running, page]);
+
   // Refresh git and version state on load, when the profile/selection changes, and on window focus.
   useEffect(() => {
     if (!b.settings || running) return;
@@ -104,8 +112,13 @@ function App() {
   const modes = b.settings.buildModes;
   // Fall back to the first configured mode if the selection no longer exists.
   const activeMode = mode === CUSTOM_MODE || modes.some((m) => m.id === mode) ? mode : (modes[0]?.id ?? CUSTOM_MODE);
-  const previewArgs = (k: TierKey) => buildMavenArgs(b.settings!, activeMode, profile.tiers[k].extraArgs, customArgs);
+  const previewArgs = (k: TierKey) =>
+    buildMavenArgs(b.settings!, activeMode, profile.tiers[k].extraArgs, customArgs, {
+      skipModules: skipPackaging ? profile.tiers[k].skipModules : [],
+      threads: profile.tiers[k].threads,
+    });
   const previews = Object.fromEntries(b.tierKeys.map((k) => [k, formatCommand(previewArgs(k))])) as Record<TierKey, string>;
+  const lastMs = Object.fromEntries(b.tierKeys.map((k) => [k, lastTierDuration(pastRuns, profile.name, k, previews[k])])) as Record<TierKey, number | undefined>;
   const ranMode = b.ranOptions?.mode ?? activeMode;
   const rerunModeArgs = ranMode === CUSTOM_MODE ? splitArgs(b.ranOptions?.customArgs ?? "").join(" ") : modeArgsText(b.settings, ranMode);
   // Labels and paths come from profile data, never hard-coded.
@@ -123,7 +136,7 @@ function App() {
       setDialog("prerun");
       return;
     }
-    void b.start({ mode: activeMode, customArgs, selection: sel });
+    void b.start({ mode: activeMode, customArgs, selection: sel, skipPackaging });
   };
   attemptRunRef.current = attemptRun;
   // History "Rerun same": restore the run's setup on the dashboard; the effect above then starts it.
@@ -135,6 +148,7 @@ function App() {
     setMode(run.mode);
     setCustomArgs(run.customArgs ?? "");
     setSelection(run.selection);
+    setSkipPackaging(run.skipPackaging ?? false);
     setPendingRerun({ profileId: p.id, mode: run.mode, selection: run.selection });
     setPage("dashboard");
     return null;
@@ -253,6 +267,7 @@ function App() {
                       result={b.tiers[k]}
                       git={b.report?.git[k]}
                       now={now}
+                      lastMs={lastMs[k]}
                     />
                   </div>
                 );
@@ -273,6 +288,9 @@ function App() {
               onSelection={setSelection}
               continueOnFailure={b.settings.continueOnFailure}
               onContinueOnFailure={(v) => void b.updateSettings({ continueOnFailure: v })}
+              skipPackaging={skipPackaging}
+              onSkipPackaging={setSkipPackaging}
+              skipModules={Object.fromEntries(b.tierKeys.map((k) => [k, profile.tiers[k].skipModules])) as Record<TierKey, string[]>}
               running={b.running}
               runningTier={b.tierKeys.find((k) => b.tiers[k]?.status === "running")}
               onStart={() => void attemptRun(selection)}
@@ -311,7 +329,7 @@ function App() {
           onCancel={() => setDialog(null)}
           onRunAnyway={() => {
             setDialog(null);
-            void b.start({ mode: activeMode, customArgs, selection });
+            void b.start({ mode: activeMode, customArgs, selection, skipPackaging });
           }}
           onRunFrom={runFrom}
         />

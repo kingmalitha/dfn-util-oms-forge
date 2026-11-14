@@ -20,6 +20,7 @@ export interface RunRecord {
   mode: BuildMode;
   customArgs?: string;
   selection: TierSelection;
+  skipPackaging?: boolean;
   startedAt: number;
   endedAt?: number;
   status: HistoryStatus;
@@ -84,6 +85,7 @@ async function readRun(root: string, name: string, liveDir: string): Promise<Run
       mode: String(j.mode ?? ""),
       customArgs: typeof j.customArgs === "string" ? j.customArgs : undefined,
       selection: j.selection?.kind ? j.selection : { kind: "all" },
+      skipPackaging: j.skipPackaging === true ? true : undefined,
       startedAt: j.startedAt,
       endedAt: typeof j.endedAt === "number" ? j.endedAt : undefined,
       status,
@@ -118,6 +120,23 @@ export async function listRuns(liveDir = "", cap = MAX_LISTED_RUNS): Promise<Run
     if (r) out.push(r);
   }
   return out.sort((a, b) => b.startedAt - a.startedAt);
+}
+
+/** Most recent earlier run of the same profile and mode whose tier passed with the same command. */
+export function previousTierRun(runs: readonly RunRecord[], run: RunRecord, tier: TierKey): TierResult | undefined {
+  const cmd = run.tiers[tier]?.command;
+  return runs
+    .filter((r) => r.dir !== run.dir && r.startedAt < run.startedAt && r.profile === run.profile && r.mode === run.mode)
+    .filter((r) => r.tiers[tier]?.status === "passed" && r.tiers[tier]?.command === cmd)
+    .sort((a, b) => b.startedAt - a.startedAt)[0]?.tiers[tier];
+}
+
+/** Duration of the latest passed run of a tier with this exact command (same profile), for "last time". */
+export function lastTierDuration(runs: readonly RunRecord[], profile: string, tier: TierKey, command: string): number | undefined {
+  const r = runs
+    .filter((x) => x.profile === profile && x.tiers[tier]?.status === "passed" && x.tiers[tier]?.command === command)
+    .sort((a, b) => b.startedAt - a.startedAt)[0];
+  return r?.tiers[tier]?.durationMs;
 }
 
 /** Log of one tier, as lines. Empty when the file is missing. */

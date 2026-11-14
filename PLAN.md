@@ -192,6 +192,85 @@ Facts from the SFC workspace (scouted 2026-11-14):
 - **Compact tier cards:** the DURATION and TESTS tiles are gone. Elapsed time shows inline next to the status badge
   (e.g. "RUNNING · 2:14", "PASSED · 4m 12s"). Test failure details stay in the TestDigest panel.
 
+### Phase P: build performance (P1 to P6 implemented 2026-11-14, awaiting the user's try-out; before C)
+
+**Status and deviations (as built):**
+- All options are opt-in. With defaults the commands are identical to before: no `MAVEN_OPTS`, no `-T`, no `-pl`, clean on.
+- **P1:** `-pl !A,!B` is passed as two args (`-pl`, `!A,!B`) using the module directory names from `<modules>`.
+  Per-tier `skipModules` is edited in Settings → Performance (checkbox list read from the tier's root pom, profile
+  `<profiles>` modules ignored). The run screen has the "Skip packaging" switch (per run, not persisted, disabled when no
+  skip modules are set). The SFC seed is applied only to the profile with id `sfc`, and only when the field is missing.
+- **P2:** `mavenOpts` goes into the process env as `MAVEN_OPTS` (only when non-empty; not used for `java -version`).
+- **P3:** per-tier `threads` (off, 2, 4, 1C) adds `-T n`; labelled experimental.
+- **P4:** per-mode `clean` (default true) in Settings → Build commands; off drops `clean` from the base goals
+  (Custom mode always keeps the base goals as they are).
+- **P5:** `src/lib/reactor.ts` parses the Reactor Summary into `tiers[].modules` in run.json (name = first word of the
+  row, status, seconds; `s`, `mm:ss min` and `h:mm:ss h` times). History detail has a "Module times" panel per tier with
+  deltas. The tier cards show "last 2m 39s". Deviation: "comparable" means same profile, same mode and the same tier
+  command (the stored command already includes skip packaging, `-T` and clean), which is stricter than profile/mode/tiers.
+  Runs also record `skipPackaging` in run.json.
+- **P6:** `@tauri-apps/plugin-os` exposes no memory total and `navigator.deviceMemory` is capped at 8, so no plugin was
+  added (no Rust or capability change). The CPU count is detected; RAM is typed by the user (`ramGb`, used for the
+  MAVEN_OPTS suggestion buttons).
+
+**Facts** (from a scout of the SFC workspace, 2026-11-14):
+- **Machine:** 12 logical CPUs (i7-1255U), 15.6 GB RAM, NVMe SSD.
+- **No tuning set:** no `MAVEN_OPTS`, no `.mvn/`.
+- **Every build is serial and full:** the module times add up to the total, and `clean` forces a full recompile.
+- **Fast run timings** (`clean install -DskipTests -o`):
+
+  | Tier | Total | Slowest modules |
+  |---|---|---|
+  | Core | 159 s | OMSPkg 45 s (EAR + jacoco merge/report), RMS 28 s, Utility 21 s |
+  | Country | 100 s | CountryPackage 32 s, CountryUtility 16 s |
+  | Custom | 98 s | CustomUtility 24 s, CustomIntegrationTestWeb 14 s, CustomPackage 13 s |
+
+- **Leaf packaging modules:** nothing in any tier depends on OMSPkg, PostIntegration, CountryPackage, CustomPackage
+  or CustomIntegrationTestWeb, so these can be skipped in dev loops. Skipping them saves about 30 % in Core and
+  Country.
+- **Reactors are narrow:** Core is width 2 over 12 levels. Country and Custom are width 5–6 at the base. The best
+  gain from `-T` is about 10–20 %, and it is unverified. The risk comes from jacoco merge and the in-house
+  log-linenum plugin.
+- **Out of scope for the tool** (the user can do these themselves; the tool never edits POMs):
+  - upgrading the compiler plugin from 3.1
+  - removing the `MaxPermSize` argLine
+  - Defender exclusions for `D:\PROJECTS` and `~/.m2`, which need admin and may be a worthwhile gain
+
+**P1. Skip modules per tier (biggest win)**
+- Each tier gets a `skipModules: string[]` setting. The UI picks the modules from the tier's root `<modules>` list
+  (via pom.ts).
+- The run screen gets a "Skip packaging" switch (per run, default off). When it is on, it adds
+  `-pl !A,!B` for that tier.
+- The SFC seed proposes OMSPkg and PostIntegration, CountryPackage, and CustomPackage and CustomIntegrationTestWeb.
+- The command preview shows the result.
+- Warning text: no EAR/WAR is produced, so this is not for deploy builds.
+
+**P2. Maven JVM options**
+- Global `mavenOpts` setting, default empty, passed as the `MAVEN_OPTS` env var.
+- Suggested presets from detected RAM, e.g. `-Xmx4g -XX:+UseParallelGC`.
+- This matters most for Country with `-DforkCount=0`, because its tests run inside Maven's JVM.
+
+**P3. Parallel threads**
+- Per-tier `threads` setting: off, 2, 4 or 1C. Default is off.
+- When set, the tool adds `-T n`.
+- Label it experimental. The log interleaves under `-T`.
+
+**P4. Clean toggle**
+- Each build mode gets a `clean: boolean`.
+- For Fast, the user may switch it off for an incremental build, which carries a risk of stale classes; show a
+  hint about this.
+
+**P5. Measure**
+- Parse the Maven "Reactor Summary" from each tier log into `run.json` as `modules: {name, status, seconds}[]`.
+- History detail shows the per-module times and the change against the previous comparable run (same profile,
+  mode and tiers).
+- The dashboard shows a "last time" duration for each tier card.
+
+**P6. Machine info**
+- Detect the RAM and logical CPU count, using `navigator.hardwareConcurrency` and a JS-side estimate (or plugin-os
+  if needed).
+- Show them in Settings → Performance next to the suggestions.
+
 ### Phase C: faster builds
 
 6. **Module-level runs.** Read modules from the POMs, then `-pl X -am` with a module picker per tier.

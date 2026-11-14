@@ -1,10 +1,11 @@
 import { Command, type Child } from "@tauri-apps/plugin-shell";
 import { exists } from "@tauri-apps/plugin-fs";
-import { TIER_KEYS, getActiveProfile, getProfileJdk, tierPath, type Settings, type TierKey } from "./settings";
+import { TIER_KEYS, getActiveProfile, getProfileJdk, tierPath, type Settings, type TierConfig, type TierKey } from "./settings";
 import { collectTierDigest, type ReportDigest } from "./reports";
 import { collectCrashFiles, isCrashLine, type CrashFile } from "./crash";
 import { LineDecoder, decodeBytes, toBytes } from "./decode";
 import { buildMavenArgs, formatCommand, type BuildMode } from "./maven";
+import { parseReactorSummary, type ModuleTime } from "./reactor";
 
 export type TierStatus = "idle" | "running" | "passed" | "failed" | "skipped" | "cancelled";
 
@@ -33,6 +34,8 @@ export interface TierResult {
   crashed?: boolean;
   /** Crash files copied into the run folder. */
   crashFiles?: CrashFile[];
+  /** Per-module rows of Maven's Reactor Summary (absent when the log had none). */
+  modules?: ModuleTime[];
 }
 
 export type LogStream = "stdout" | "stderr" | "info";
@@ -42,6 +45,8 @@ export interface RunOptions {
   /** Free-form Maven arguments, used when mode is "custom". */
   customArgs?: string;
   selection: TierSelection;
+  /** Leave out each tier's configured skip modules (`-pl !A,!B`). Default off. */
+  skipPackaging?: boolean;
   /** Run folder; when set, crash files are collected into <runDir>/crash. */
   runDir?: string;
   /** Called whenever a tier's result changes (status, duration, reason). */
@@ -66,14 +71,15 @@ export function selectedTiers(sel: TierSelection): TierKey[] {
 // Fallback so cmd.exe and system tools resolve; JDK and Maven bins go first.
 const SYSTEM_PATH = "C:\\Windows\\System32;C:\\Windows";
 
-/** Environment for spawned processes: JAVA_HOME and PATH with the JDK and Maven first. */
-export function buildEnv(javaHome: string, mavenHome: string): Record<string, string> {
+/** Environment for spawned processes: JAVA_HOME and PATH with the JDK and Maven first; MAVEN_OPTS only when set. */
+export function buildEnv(javaHome: string, mavenHome: string, mavenOpts = ""): Record<string, string> {
   const javaBin = `${javaHome.replace(/[\\/]+$/, "")}\\bin`;
   const mvnBin = `${mavenHome.replace(/[\\/]+$/, "")}\\bin`;
   return {
     JAVA_HOME: javaHome,
     MAVEN_HOME: mavenHome,
     PATH: `${javaBin};${mvnBin};${SYSTEM_PATH}`,
+    ...(mavenOpts.trim() ? { MAVEN_OPTS: mavenOpts.trim() } : {}),
   };
 }
 
@@ -163,7 +169,7 @@ export class BuildRun {
         this.update(tier, { status: "skipped" });
         continue;
       }
-      const ok = await this.runTier(tier, tierPath(profile, tier), profile.tiers[tier].extraArgs);
+      const ok = await this.runTier(tier, tierPath(profile, tier), profile.tiers[tier]);
       if (!ok) failed = true;
     }
 
@@ -171,9 +177,12 @@ export class BuildRun {
     return { status, tiers: results(), javaVersion };
   }
 
-  private async runTier(tier: TierKey, cwd: string, extraArgs: string): Promise<boolean> {
+  private async runTier(tier: TierKey, cwd: string, cfg: TierConfig): Promise<boolean> {
     const { settings, opts } = this;
-    const args = buildMavenArgs(settings, opts.mode, extraArgs, opts.customArgs);
+    const args = buildMavenArgs(settings, opts.mode, cfg.extraArgs, opts.customArgs, {
+      skipModules: opts.skipPackaging ? cfg.skipModules : [],
+      threads: cfg.threads,
+    });
     const command = formatCommand(args);
     const startedAt = Date.now();
     this.update(tier, { status: "running", startedAt, command, path: cwd });
@@ -192,16 +201,18 @@ export class BuildRun {
 
     const errors: string[] = [];
     let crashed = false;
+    const summary: string[] = [];
     // Raw bytes: Maven/surefire may emit non-UTF-8 (cp1252) output, which the plugin's own
     // UTF-8 decoding rejects. LineDecoder splits lines on bytes and decodes each one leniently.
     const cmd = Command.create("mvn", args, {
       cwd,
-      env: buildEnv(this.javaHome, settings.mavenHome),
+      env: buildEnv(this.javaHome, settings.mavenHome, settings.mavenOpts),
       encoding: "raw",
     });
     const onLine = (stream: LogStream) => (line: string) => {
       if (line.startsWith("[ERROR]")) errors.push(line);
       if (isCrashLine(line)) crashed = true;
+      if (line.includes("Reactor Summary") || summary.length > 0) summary.push(line);
       log(line, stream);
     };
     const out = new LineDecoder(onLine("stdout"));
@@ -230,6 +241,8 @@ export class BuildRun {
 
     const extras = async (): Promise<Partial<TierResult>> => {
       const patch: Partial<TierResult> = {};
+      const modules = parseReactorSummary(summary);
+      if (modules.length > 0) patch.modules = modules;
       try {
         const digest = await collectTierDigest(cwd);
         if (digest.tests > 0) patch.digest = digest;

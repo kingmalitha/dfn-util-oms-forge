@@ -7,7 +7,7 @@ import { LogViewer } from "@/components/LogViewer";
 import { formatDuration } from "@/components/TierCard";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { deleteRun, listRuns, loadRunStore, type HistoryStatus, type RunRecord } from "@/lib/history";
+import { deleteRun, listRuns, loadRunStore, previousTierRun, type HistoryStatus, type RunRecord } from "@/lib/history";
 import { CUSTOM_MODE, modeArgsText, splitArgs } from "@/lib/maven";
 import type { LogStore } from "@/lib/logstore";
 import type { TierSelection, TierStatus } from "@/lib/runner";
@@ -75,6 +75,7 @@ export function HistoryPage({ settings, liveDir, onRerun }: Props) {
       <RunDetail
         key={selected.dir}
         run={selected}
+        allRuns={runs ?? []}
         settings={settings}
         onBack={() => setSelected(null)}
         onRerun={onRerun}
@@ -158,15 +159,94 @@ export function HistoryPage({ settings, liveDir, onRerun }: Props) {
   );
 }
 
+function formatSeconds(s?: number): string {
+  if (s === undefined) return "-";
+  return s >= 60 ? `${Math.floor(s / 60)}m ${(s % 60).toFixed(0)}s` : `${s.toFixed(1)}s`;
+}
+
+/** Per-module Reactor Summary times of each tier, with the change against the previous comparable run. */
+function ModuleTimes({ run, allRuns, tierLabels }: { run: RunRecord; allRuns: RunRecord[]; tierLabels: Record<TierKey, string> }) {
+  const tiers = TIER_KEYS.filter((k) => (run.tiers[k]?.modules?.length ?? 0) > 0);
+  if (tiers.length === 0) return null;
+  return (
+    <section aria-label="Module times" className="bg-card border">
+      <div className="border-b px-5 py-2">
+        <h2 className="panel-title">Module times</h2>
+        <p className="text-muted-foreground mt-0.5 text-xs">Change is against the previous run with the same profile, mode and tier command.</p>
+      </div>
+      {tiers.map((k) => {
+        const mods = run.tiers[k]!.modules!;
+        const prev = previousTierRun(allRuns, run, k);
+        const prevBy = new Map((prev?.modules ?? []).map((m) => [m.name, m.seconds]));
+        const total = mods.reduce((n, m) => n + (m.seconds ?? 0), 0);
+        const prevTotal = prev?.modules?.reduce((n, m) => n + (m.seconds ?? 0), 0);
+        return (
+          <details key={k} className="border-b last:border-b-0">
+            <summary className="flex cursor-pointer items-center gap-3 px-5 py-2 text-xs">
+              <span className="font-semibold tracking-wider uppercase">{tierRole(k)}</span>
+              <span className="text-muted-foreground truncate">{tierLabels[k]}</span>
+              <span className="text-muted-foreground ml-auto tabular-nums">
+                {mods.length} modules · {formatSeconds(total)}
+                {prevTotal !== undefined && <DeltaText now={total} before={prevTotal} />}
+              </span>
+            </summary>
+            <div className="max-h-72 overflow-auto px-5 pb-3 text-xs">
+              <div className="grid grid-cols-[minmax(10rem,1fr)_6rem_6rem_9rem] gap-3 py-1">
+                <span className="field-label">Module</span>
+                <span className="field-label">Result</span>
+                <span className="field-label text-right">Time</span>
+                <span className="field-label text-right">vs previous</span>
+              </div>
+              {mods.map((m) => (
+                <div key={m.name} className="grid grid-cols-[minmax(10rem,1fr)_6rem_6rem_9rem] gap-3 py-0.5">
+                  <span className="truncate font-mono" title={m.name}>
+                    {m.name}
+                  </span>
+                  <span className={m.status === "SUCCESS" ? "text-muted-foreground" : m.status === "FAILURE" ? "text-danger" : "text-warning"}>{m.status}</span>
+                  <span className="text-right tabular-nums">{formatSeconds(m.seconds)}</span>
+                  <span className="text-right tabular-nums">
+                    {m.seconds !== undefined && prevBy.get(m.name) !== undefined ? (
+                      <DeltaText now={m.seconds} before={prevBy.get(m.name)!} />
+                    ) : (
+                      <span className="text-muted-foreground">{prev ? "new" : "-"}</span>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </details>
+        );
+      })}
+    </section>
+  );
+}
+
+/** Signed change in seconds and percent; small changes (under 1 s and 5 %) are shown as unchanged. */
+function DeltaText({ now, before }: { now: number; before: number }) {
+  const d = now - before;
+  const pct = before > 0 ? (d / before) * 100 : 0;
+  if (Math.abs(d) < 1 && Math.abs(pct) < 5) return <span className="text-muted-foreground"> ±0</span>;
+  return (
+    <span className={d > 0 ? "text-warning" : "text-success"}>
+      {" "}
+      {d > 0 ? "+" : "-"}
+      {formatSeconds(Math.abs(d))} ({d > 0 ? "+" : "-"}
+      {Math.abs(pct).toFixed(0)}%)
+    </span>
+  );
+}
+
 interface DetailProps {
   run: RunRecord;
+  /** All listed runs, to find the previous comparable run for module deltas. */
+  allRuns: RunRecord[];
   settings: Settings;
   onBack: () => void;
   onRerun: (run: RunRecord) => string | null;
   onDeleted: () => void;
 }
 
-function RunDetail({ run, settings, onBack, onRerun, onDeleted }: DetailProps) {
+function RunDetail({ run, allRuns, settings, onBack, onRerun, onDeleted }: DetailProps) {
   const [store, setStore] = useState<LogStore | null>(null);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -246,6 +326,7 @@ function RunDetail({ run, settings, onBack, onRerun, onDeleted }: DetailProps) {
           {actionError}
         </div>
       )}
+      <ModuleTimes run={run} allRuns={allRuns} tierLabels={tierLabels} />
       <TestDigest tiers={run.tiers} tierKeys={TIER_KEYS} tierLabels={tierLabels} tierPaths={tierPaths} modeArgs={modeArgs} offline={settings.offline} />
       {store ? (
         <LogViewer

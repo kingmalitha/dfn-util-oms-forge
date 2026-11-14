@@ -12,6 +12,7 @@ export interface StartOptions {
   mode: BuildMode;
   customArgs: string;
   selection: TierSelection;
+  skipPackaging?: boolean;
 }
 
 /** Wires the runner to React state: settings, tier results, log store, and run persistence. */
@@ -79,6 +80,7 @@ export function useBuild() {
         mode: o.mode,
         customArgs: o.mode === "custom" ? o.customArgs : undefined,
         selection: o.selection,
+        skipPackaging: o.skipPackaging || undefined,
         startedAt,
       });
       try {

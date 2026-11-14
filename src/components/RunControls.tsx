@@ -26,6 +26,10 @@ interface Props {
   onSelection: (s: TierSelection) => void;
   continueOnFailure: boolean;
   onContinueOnFailure: (v: boolean) => void;
+  skipPackaging: boolean;
+  onSkipPackaging: (v: boolean) => void;
+  /** Configured skip modules per tier (what the switch leaves out). */
+  skipModules: Record<TierKey, string[]>;
   running: boolean;
   /** Tier currently building, for the stop confirmation. */
   runningTier?: TierKey;
@@ -35,6 +39,7 @@ interface Props {
 
 export function RunControls(p: Props) {
   const [confirmStop, setConfirmStop] = useState(false);
+  const skipTotal = p.selectedTiers.reduce((n, k) => n + p.skipModules[k].length, 0);
   const selValue = p.selection.kind === "all" ? "all" : `${p.selection.kind}:${p.selection.tier}`;
   const onSel = (v: string) => {
     if (v === "all") return p.onSelection({ kind: "all" });
@@ -102,6 +107,19 @@ export function RunControls(p: Props) {
       <label className="flex items-center gap-2 self-end pb-1 text-sm">
         <Switch checked={p.continueOnFailure} disabled={p.running} onCheckedChange={p.onContinueOnFailure} />
         <span className="field-label">Continue after a failed tier</span>
+      </label>
+
+      <label
+        className="flex items-center gap-2 self-end pb-1 text-sm"
+        title={
+          skipTotal === 0
+            ? "No skip modules are set for the selected tiers (Settings > Performance)"
+            : "Leaves out: " + p.selectedTiers.map((k) => `${k.toUpperCase()}: ${p.skipModules[k].join(", ") || "-"}`).join(" | ")
+        }
+      >
+        <Switch checked={p.skipPackaging} disabled={p.running || skipTotal === 0} onCheckedChange={p.onSkipPackaging} />
+        <span className="field-label">Skip packaging</span>
+        {p.skipPackaging && <span className="text-warning text-xs">No EAR/WAR is produced: not for deploy builds</span>}
       </label>
 
       <div className="ml-auto self-end">

@@ -4,6 +4,10 @@ import { load, type Store } from "@tauri-apps/plugin-store";
 export const TIER_KEYS = ["core", "country", "custom"] as const;
 export type TierKey = (typeof TIER_KEYS)[number];
 
+/** Maven `-T` setting: off, a fixed thread count, or one thread per core. */
+export type Threads = "off" | "2" | "4" | "1C";
+export const THREADS_OPTIONS: readonly Threads[] = ["off", "2", "4", "1C"];
+
 export interface TierConfig {
   /** Absolute path of the tier's Maven project folder. */
   path: string;
@@ -13,6 +17,10 @@ export interface TierConfig {
   extraArgs: string;
   /** Base branch for ahead/behind on this tier; empty means "use the profile's baseBranch". */
   baseBranch: string;
+  /** Module directories (from the root pom's <modules>) left out when "Skip packaging" is on. */
+  skipModules: string[];
+  /** Parallel build threads for this tier (experimental). */
+  threads: Threads;
 }
 
 export interface Jdk {
@@ -58,6 +66,8 @@ export interface BuildModeConfig {
   name: string;
   /** Extra Maven arguments for this mode, e.g. "-DskipTests". */
   args: string;
+  /** Run `clean` (from the base goals). Off gives an incremental build with a risk of stale classes. */
+  clean: boolean;
 }
 
 export interface Settings {
@@ -81,6 +91,10 @@ export interface Settings {
   notifyOnFinish: boolean;
   /** Run folders kept in history; older ones are pruned at startup. */
   keepRuns: number;
+  /** Value of the MAVEN_OPTS env var for builds; empty means not set. */
+  mavenOpts: string;
+  /** Machine RAM in GB, typed by the user (not detectable from the webview); 0 means unknown. */
+  ramGb: number;
 }
 
 export const DEFAULT_JDK: Jdk = {
@@ -96,16 +110,16 @@ export const SFC_PROFILE: Profile = {
   versionCheck: DEFAULT_VERSION_CHECK,
   baseBranch: "development_sfc",
   tiers: {
-    core: { path: "D:\\PROJECTS\\OMS\\WORKSPACES\\SFC\\gbl_x_ntpoms", label: "", extraArgs: "", baseBranch: "" },
-    country: { path: "D:\\PROJECTS\\OMS\\WORKSPACES\\SFC\\sa_x_ntpoms", label: "", extraArgs: "-DforkCount=0", baseBranch: "" },
-    custom: { path: "D:\\PROJECTS\\OMS\\WORKSPACES\\SFC\\sa_sfc_ntpoms", label: "", extraArgs: "", baseBranch: "" },
+    core: { path: "D:\\PROJECTS\\OMS\\WORKSPACES\\SFC\\gbl_x_ntpoms", label: "", extraArgs: "", baseBranch: "", skipModules: ["OMSPkg", "PostIntegration"], threads: "off" },
+    country: { path: "D:\\PROJECTS\\OMS\\WORKSPACES\\SFC\\sa_x_ntpoms", label: "", extraArgs: "-DforkCount=0", baseBranch: "", skipModules: ["CountryPackage"], threads: "off" },
+    custom: { path: "D:\\PROJECTS\\OMS\\WORKSPACES\\SFC\\sa_sfc_ntpoms", label: "", extraArgs: "", baseBranch: "", skipModules: ["CustomPackage", "CustomIntegrationTestWeb"], threads: "off" },
   },
 };
 
 export const DEFAULT_BUILD_MODES: BuildModeConfig[] = [
-  { id: "fast", name: "Fast", args: "-DskipTests" },
-  { id: "unit", name: "Unit", args: "" },
-  { id: "it", name: "IT", args: "-PIntegrationTestL1" },
+  { id: "fast", name: "Fast", args: "-DskipTests", clean: true },
+  { id: "unit", name: "Unit", args: "", clean: true },
+  { id: "it", name: "IT", args: "-PIntegrationTestL1", clean: true },
 ];
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -120,6 +134,8 @@ export const DEFAULT_SETTINGS: Settings = {
   m2Repo: "%USERPROFILE%\\.m2\\repository",
   notifyOnFinish: true,
   keepRuns: 50,
+  mavenOpts: "",
+  ramGb: 0,
 };
 
 const STORE_FILE = "settings.json";
@@ -146,14 +162,23 @@ function joinPath(root: string, folder: string): string {
   return `${root.replace(/[\\/]+$/, "")}${sep}${folder}`;
 }
 
-function normalizeTier(t: StoredTier | undefined, root: string): TierConfig {
+function normalizeTier(t: StoredTier | undefined, root: string, seed: string[]): TierConfig {
   // Migration: path = root + folder.
   const path = t?.path ?? (t?.folder ? (root ? joinPath(root, t.folder) : t.folder) : "");
-  return { path, label: t?.label ?? "", extraArgs: t?.extraArgs ?? "", baseBranch: t?.baseBranch ?? "" };
+  return {
+    path,
+    label: t?.label ?? "",
+    extraArgs: t?.extraArgs ?? "",
+    baseBranch: t?.baseBranch ?? "",
+    // Migration: only the seeded SFC profile gets suggested skip modules, and only when the field is missing.
+    skipModules: Array.isArray(t?.skipModules) ? (t?.skipModules as unknown[]).filter((m): m is string => typeof m === "string") : seed,
+    threads: THREADS_OPTIONS.includes(t?.threads as Threads) ? (t?.threads as Threads) : "off",
+  };
 }
 
 export function normalizeProfile(p: StoredProfile): Profile {
   const root = p.root ?? "";
+  const seed = (k: TierKey) => (p.id === SFC_PROFILE.id ? [...SFC_PROFILE.tiers[k].skipModules] : []);
   return {
     id: p.id || crypto.randomUUID(),
     name: p.name ?? "",
@@ -167,9 +192,9 @@ export function normalizeProfile(p: StoredProfile): Profile {
     // Migration: the seeded SFC profile gets its known base branch; other profiles start empty.
     baseBranch: p.baseBranch ?? (p.id === SFC_PROFILE.id ? SFC_PROFILE.baseBranch : ""),
     tiers: {
-      core: normalizeTier(p.tiers?.core, root),
-      country: normalizeTier(p.tiers?.country, root),
-      custom: normalizeTier(p.tiers?.custom, root),
+      core: normalizeTier(p.tiers?.core, root, seed("core")),
+      country: normalizeTier(p.tiers?.country, root, seed("country")),
+      custom: normalizeTier(p.tiers?.custom, root, seed("custom")),
     },
   };
 }
@@ -205,11 +230,13 @@ export function normalizeSettings(raw: StoredSettings | undefined): Settings {
     offline: raw.offline ?? d.offline,
     // Migration: seed the defaults when modes were never stored.
     buildModes: Array.isArray(raw.buildModes)
-      ? raw.buildModes.map((m) => ({ id: m.id || crypto.randomUUID(), name: m.name ?? "", args: m.args ?? "" }))
+      ? raw.buildModes.map((m) => ({ id: m.id || crypto.randomUUID(), name: m.name ?? "", args: m.args ?? "", clean: m.clean ?? true }))
       : d.buildModes,
     m2Repo: raw.m2Repo ?? d.m2Repo,
     notifyOnFinish: raw.notifyOnFinish ?? d.notifyOnFinish,
     keepRuns: Number.isInteger(raw.keepRuns) && (raw.keepRuns as number) >= 1 ? (raw.keepRuns as number) : d.keepRuns,
+    mavenOpts: raw.mavenOpts ?? d.mavenOpts,
+    ramGb: typeof raw.ramGb === "number" && raw.ramGb > 0 ? raw.ramGb : d.ramGb,
   };
 }
 

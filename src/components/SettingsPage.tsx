@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { Bell, CheckCircle2, Coffee, FolderOpen, Layers, Package, Plus, Terminal, Trash2, XCircle } from "lucide-react";
+import { readTextFile } from "@tauri-apps/plugin-fs";
+import { Bell, CheckCircle2, Coffee, FolderOpen, Gauge, Layers, Package, Plus, Terminal, Trash2, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,8 +10,9 @@ import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { buildMavenArgs, formatCommand } from "@/lib/maven";
+import { readModules } from "@/lib/pom";
 import { verifyJava } from "@/lib/runner";
-import { TIER_KEYS, basename, newJdk, newProfile, tierRole, type Jdk, type Profile, type Settings } from "@/lib/settings";
+import { THREADS_OPTIONS, TIER_KEYS, basename, newJdk, newProfile, tierRole, type Jdk, type Profile, type Settings, type Threads, type TierKey } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 
 type JdkCheck = { busy?: boolean; version?: string; line?: string; error?: string };
@@ -56,6 +58,47 @@ function PathInput({ value, onChange, placeholder }: { value: string; onChange: 
   );
 }
 
+/** Multi-select of the modules in a tier's root pom.xml; entries not in the pom stay listed so they can be removed. */
+function ModulePicker({ path, selected, onChange }: { path: string; selected: string[]; onChange: (v: string[]) => void }) {
+  const [modules, setModules] = useState<string[] | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    setModules(null);
+    setError("");
+    if (!path.trim()) return;
+    let alive = true;
+    readTextFile(`${path.replace(/[\\/]+$/, "")}\\pom.xml`).then(
+      (src) => alive && setModules(readModules(src)),
+      (e) => alive && setError(e instanceof Error ? e.message : String(e)),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [path]);
+  if (!path.trim()) return <span className="text-muted-foreground text-xs">Set the tier folder first.</span>;
+  if (error) return <span className="text-danger text-xs">Could not read pom.xml: {error}</span>;
+  if (modules === null) return <span className="text-muted-foreground text-xs">Reading modules...</span>;
+  const all = [...modules, ...selected.filter((m) => !modules.includes(m))];
+  return (
+    <div className="grid grid-cols-2 gap-x-3 gap-y-1 sm:grid-cols-3">
+      {all.map((m) => (
+        <label key={m} className="flex min-w-0 items-center gap-2 font-mono text-xs">
+          <input
+            type="checkbox"
+            className="accent-foreground size-3.5 shrink-0"
+            checked={selected.includes(m)}
+            onChange={(e) => onChange(e.target.checked ? [...selected, m] : selected.filter((x) => x !== m))}
+          />
+          <span className="truncate" title={modules.includes(m) ? m : `${m} (not in the pom's <modules>)`}>
+            {m}
+            {!modules.includes(m) && <span className="text-warning"> (not in pom)</span>}
+          </span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
 function SectionHead({ title, desc, action }: { title: string; desc: string; action?: React.ReactNode }) {
   return (
     <div className="mb-4 flex items-start justify-between gap-4">
@@ -65,6 +108,32 @@ function SectionHead({ title, desc, action }: { title: string; desc: string; act
       </div>
       {action}
     </div>
+  );
+}
+
+/** MAVEN_OPTS presets sized from the typed RAM (heap about a quarter of it, within 2 to 8 GB). */
+function mavenOptsSuggestions(ramGb: number): string[] {
+  const heap = ramGb > 0 ? Math.min(8, Math.max(2, Math.floor(ramGb / 4))) : 0;
+  const sizes = heap > 0 ? [heap] : [2, 4];
+  return sizes.map((g) => `-Xmx${g}g -XX:+UseParallelGC`);
+}
+
+function ThreadsField({ tier, value, onChange }: { tier: TierKey; value: Threads; onChange: (v: Threads) => void }) {
+  return (
+    <Field label={`${tierRole(tier)} threads (experimental)`} hint="-T; the log interleaves, and jacoco may misbehave.">
+      <Select value={value} onValueChange={(v) => onChange(v as Threads)}>
+        <SelectTrigger className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {THREADS_OPTIONS.map((t) => (
+            <SelectItem key={t} value={t}>
+              {t === "off" ? "Off" : t === "1C" ? "1 per core (1C)" : `${t} threads`}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </Field>
   );
 }
 
@@ -126,6 +195,8 @@ export function SettingsPage({ settings, onSave }: Props) {
         m2Repo: draft.m2Repo,
         notifyOnFinish: draft.notifyOnFinish,
         keepRuns: draft.keepRuns,
+        mavenOpts: draft.mavenOpts,
+        ramGb: draft.ramGb,
       });
       setSaved(true);
     } catch (e) {
@@ -145,6 +216,9 @@ export function SettingsPage({ settings, onSave }: Props) {
           </TabsTrigger>
           <TabsTrigger value="maven">
             <Package className="size-3.5" /> Maven
+          </TabsTrigger>
+          <TabsTrigger value="performance">
+            <Gauge className="size-3.5" /> Performance
           </TabsTrigger>
           <TabsTrigger value="commands">
             <Terminal className="size-3.5" /> Build commands
@@ -243,6 +317,77 @@ export function SettingsPage({ settings, onSave }: Props) {
           </div>
         </TabsContent>
 
+        <TabsContent value="performance">
+          <SectionHead
+            title="Performance"
+            desc="Optional speed-ups. Everything here is off by default, so builds run exactly as before until you turn something on."
+          />
+          <div className="bg-card mb-4 space-y-4 border p-5">
+            <h3 className="panel-title">Maven JVM options</h3>
+            <div className="grid grid-cols-1 items-end gap-4 md:grid-cols-[10rem_12rem_1fr]">
+              <Field label="Logical CPUs" hint="Detected.">
+                <Input readOnly value={navigator.hardwareConcurrency || "?"} className="font-mono text-xs" />
+              </Field>
+              <Field label="RAM (GB)" hint="Not detectable here; type it for the suggestions.">
+                <Input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={draft.ramGb || ""}
+                  placeholder="e.g. 16"
+                  onChange={(e) => edit((d) => void (d.ramGb = Math.max(0, Math.floor(Number(e.target.value)) || 0)))}
+                />
+              </Field>
+              <div className="flex flex-wrap items-center gap-2 pb-5">
+                <span className="field-label">Suggestions</span>
+                {mavenOptsSuggestions(draft.ramGb).map((s) => (
+                  <Button key={s} size="sm" variant="outline" className="font-mono text-xs" onClick={() => edit((d) => void (d.mavenOpts = s))}>
+                    {s}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            <Field
+              label="MAVEN_OPTS"
+              hint="Set as the MAVEN_OPTS environment variable for every build; empty leaves it unset. Matters most for Country, whose tests run inside Maven's JVM (-DforkCount=0)."
+            >
+              <Input
+                value={draft.mavenOpts}
+                onChange={(e) => edit((d) => void (d.mavenOpts = e.target.value))}
+                className="font-mono text-xs"
+                placeholder="-Xmx4g -XX:+UseParallelGC"
+              />
+            </Field>
+          </div>
+          <div className="space-y-4">
+            {draft.profiles.map((p) => (
+              <div key={p.id} className="bg-card space-y-4 border p-5">
+                <h3 className="panel-title">{p.name || "(unnamed)"}: per tier</h3>
+                {TIER_KEYS.map((k) => (
+                  <div key={k} className="grid grid-cols-1 gap-3 lg:grid-cols-[1fr_12rem]">
+                    <div className="flex min-w-0 flex-col gap-1.5">
+                      <span className="field-label">{tierRole(k)} skip modules</span>
+                      <ModulePicker
+                        path={p.tiers[k].path}
+                        selected={p.tiers[k].skipModules}
+                        onChange={(v) => setProfile(p.id, (x) => void (x.tiers[k].skipModules = v))}
+                      />
+                      <span className="text-muted-foreground text-xs">
+                        Left out with -pl !A,!B when Skip packaging is on (run screen). No EAR/WAR is produced then, so not for deploy builds.
+                      </span>
+                    </div>
+                    <ThreadsField
+                      tier={k}
+                      value={p.tiers[k].threads}
+                      onChange={(v) => setProfile(p.id, (x) => void (x.tiers[k].threads = v))}
+                    />
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </TabsContent>
+
         <TabsContent value="general">
           <SectionHead title="General" desc="Notifications and run history." />
           <div className="bg-card space-y-4 border p-5">
@@ -273,7 +418,7 @@ export function SettingsPage({ settings, onSave }: Props) {
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => edit((d) => void d.buildModes.push({ id: crypto.randomUUID(), name: "New mode", args: "" }))}
+                onClick={() => edit((d) => void d.buildModes.push({ id: crypto.randomUUID(), name: "New mode", args: "", clean: true }))}
               >
                 <Plus /> Add mode
               </Button>
@@ -322,6 +467,16 @@ export function SettingsPage({ settings, onSave }: Props) {
                     <Trash2 />
                   </Button>
                 </div>
+                <label className="field-label flex items-center gap-2">
+                  <Switch
+                    checked={m.clean}
+                    onCheckedChange={(v) => edit((d) => void (d.buildModes.find((x) => x.id === m.id)!.clean = v))}
+                  />
+                  <span>Clean (drops "clean" from the base goals when off)</span>
+                </label>
+                {!m.clean && (
+                  <div className="text-warning text-xs">Incremental build: faster, but stale classes can survive. Switch it back on if results look wrong.</div>
+                )}
                 <div className="text-muted-foreground bg-secondary px-3 py-2.5 font-mono text-xs break-all">
                   {formatCommand(buildMavenArgs(draft, m.id, "")).replace(/$/, " <tier extraArgs>")}
                 </div>

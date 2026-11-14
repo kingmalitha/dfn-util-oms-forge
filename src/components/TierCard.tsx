@@ -29,9 +29,11 @@ interface Props {
   git?: GitInfo;
   /** Re-render each second while running so the duration ticks. */
   now: number;
+  /** Duration of the last passed run with the same command, if any. */
+  lastMs?: number;
 }
 
-export function TierCard({ label, path, role, selected, result, git, now }: Props) {
+export function TierCard({ label, path, role, selected, result, git, now, lastMs }: Props) {
   const status = result?.status ?? "idle";
   const tone = STATUS_TONE[status];
   const duration = status === "running" && result?.startedAt ? now - result.startedAt : result?.durationMs;
@@ -63,6 +65,11 @@ export function TierCard({ label, path, role, selected, result, git, now }: Prop
           {elapsed && <span className="text-muted-foreground text-xs tabular-nums">· {elapsed}</span>}
         </div>
       </div>
+      {lastMs !== undefined && (
+        <div className="text-muted-foreground mt-1 text-xs tabular-nums" title="Duration of the last passed run with this command">
+          last {formatDuration(lastMs)}
+        </div>
+      )}
       <div className="mt-2 flex items-center gap-1">
         <PathText path={path} className="flex-1" />
         <CopyButton text={path} label="Copy folder path" />

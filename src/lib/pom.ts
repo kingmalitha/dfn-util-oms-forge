@@ -165,3 +165,13 @@ export function readTierPom(
     unresolved: [...new Set(unresolved)],
   };
 }
+
+/**
+ * Module directory names from the root POM's own `<modules>` (not the ones inside `<profiles>`),
+ * in file order. These are what `-pl !<dir>` accepts.
+ */
+export function readModules(source: string): string[] {
+  const text = source.replace(/<!--[\s\S]*?-->/g, "").replace(/<profiles>[\s\S]*?<\/profiles>/g, "");
+  const block = /<modules>([\s\S]*?)<\/modules>/.exec(text)?.[1] ?? "";
+  return [...block.matchAll(/<module>\s*([^<]*?)\s*<\/module>/g)].map((m) => m[1]).filter(Boolean);
+}

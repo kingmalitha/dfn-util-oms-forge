@@ -21,6 +21,8 @@ export interface RunMeta {
   mode: BuildMode;
   customArgs?: string;
   selection: TierSelection;
+  /** True when the run left out the tiers' skip modules. */
+  skipPackaging?: boolean;
   startedAt: number;
 }
 
