@@ -4,8 +4,8 @@ import { pruneRuns } from "./history";
 import { notifyRunFinished } from "./notify";
 import { RunRecorder } from "./runlog";
 import { createRun, verifyJava, type BuildRun, type RunResult, type TierResult, type TierSelection } from "./runner";
-import { getActiveProfile, getProfileJdk, loadSettings, saveSettings, TIER_KEYS, type Settings, type TierKey } from "./settings";
-import type { BuildMode } from "./maven";
+import { getActiveProfile, getProfileJdk, loadSettings, saveSettings, tierLabel, TIER_KEYS, type Settings, type TierKey } from "./settings";
+import { CUSTOM_MODE, TEST_MODE, type BuildMode } from "./maven";
 import { runChecks, type CheckReport } from "./versionCheck";
 
 export interface StartOptions {
@@ -13,6 +13,19 @@ export interface StartOptions {
   customArgs: string;
   selection: TierSelection;
   skipPackaging?: boolean;
+  /** Modules per tier (`-pl`), with `alsoMake` (default on) adding `-am`. */
+  modules?: Partial<Record<TierKey, string[]>>;
+  alsoMake?: boolean;
+  /** Exact per-tier Maven arguments (single test runs). */
+  argsOverride?: Partial<Record<TierKey, string[]>>;
+  /** Release id when the run is a release step. */
+  release?: string;
+}
+
+/** Modules of the tiers that have some picked; undefined when none. */
+function pickedModules(m: StartOptions["modules"]): StartOptions["modules"] {
+  const e = Object.entries(m ?? {}).filter(([, v]) => v && v.length > 0);
+  return e.length > 0 ? (Object.fromEntries(e) as StartOptions["modules"]) : undefined;
 }
 
 /** Wires the runner to React state: settings, tier results, log store, and run persistence. */
@@ -30,6 +43,9 @@ export function useBuild() {
   const checkSeq = useRef(0);
   const store = useRef(new LogStore()).current;
   const current = useRef<BuildRun | null>(null);
+  const active = useRef(false);
+  /** Set by a release while it runs, so Stop also ends the release (not just the current step). */
+  const onCancel = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     loadSettings().then(setSettings, (e) => setError(String(e)));
@@ -65,24 +81,41 @@ export function useBuild() {
     await saveSettings(next);
   }, []);
 
-  const start = useCallback(
-    async (o: StartOptions) => {
-      if (!settings || current.current) return;
+  /** Run `fn` as the one active run: `running` stays true until it settles (a release holds it across its steps). */
+  const exclusive = useCallback(async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
+    if (active.current) return undefined;
+    active.current = true;
+    setRunning(true);
+    try {
+      return await fn();
+    } finally {
+      active.current = false;
+      setRunning(false);
+    }
+  }, []);
+
+  /** One normal run (own run folder, log, history entry). Call inside `exclusive`. Null when it could not run. */
+  const runOne = useCallback(
+    async (o: StartOptions): Promise<{ res: RunResult; dir: string } | null> => {
+      if (!settings) return null;
       setError("");
       setResult(null);
       setRanOptions(o);
       setTiers({});
       store.clear();
-      setRunning(true);
       const startedAt = Date.now();
       const recorder = new RunRecorder({
         profile: getActiveProfile(settings).name,
         mode: o.mode,
-        customArgs: o.mode === "custom" ? o.customArgs : undefined,
+        customArgs: o.mode === CUSTOM_MODE || o.mode === TEST_MODE ? o.customArgs : undefined,
         selection: o.selection,
         skipPackaging: o.skipPackaging || undefined,
+        modules: pickedModules(o.modules),
+        alsoMake: pickedModules(o.modules) ? o.alsoMake !== false : undefined,
+        argsOverride: o.argsOverride,
+        release: o.release,
         startedAt,
-      });
+      }, Object.fromEntries(TIER_KEYS.map((k) => [k, tierLabel(getActiveProfile(settings), k)])));
       try {
         await recorder.init();
         setRunDir(recorder.dir);
@@ -108,15 +141,25 @@ export function useBuild() {
         if (res.javaVersion) recorder.setJava(res.javaVersion);
         setResult(res);
         await recorder.finish(res);
-        if (settings.notifyOnFinish) void notifyRunFinished(res, o.selection, Date.now() - startedAt);
+        // A release sends one notification at its end instead of one per step.
+        if (settings.notifyOnFinish && !o.release) void notifyRunFinished(res, o.selection, Date.now() - startedAt);
+        return { res, dir: recorder.dir };
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
+        return null;
       } finally {
         current.current = null;
-        setRunning(false);
       }
     },
     [settings, store],
+  );
+
+  const start = useCallback(
+    async (o: StartOptions) => {
+      if (!settings) return;
+      await exclusive(() => runOne(o));
+    },
+    [settings, exclusive, runOne],
   );
 
   /** Read git and version state for the active profile. Returns the report (null if settings are not loaded). */
@@ -140,8 +183,9 @@ export function useBuild() {
   );
 
   const cancel = useCallback(async () => {
+    onCancel.current?.();
     await current.current?.cancel();
   }, []);
 
-  return { settings, java, jdk: activeJdk, tiers, running, result, runDir, ranOptions, error, store, start, cancel, report, checking, check, updateSettings, tierKeys: TIER_KEYS };
+  return { settings, java, jdk: activeJdk, tiers, running, result, runDir, ranOptions, error, store, start, runOne, exclusive, onCancel, cancel, report, checking, check, updateSettings, tierKeys: TIER_KEYS };
 }

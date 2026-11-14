@@ -3,6 +3,7 @@ import { mkdir, writeTextFile } from "@tauri-apps/plugin-fs";
 import type { BuildMode } from "./maven";
 import type { RunResult, TierResult, TierSelection, LogStream } from "./runner";
 import { TIER_KEYS, type TierKey } from "./settings";
+import { LIVE_FILE, SUMMARY_FILE, buildSummary } from "./summary";
 
 function pad(n: number): string {
   return String(n).padStart(2, "0");
@@ -23,10 +24,20 @@ export interface RunMeta {
   selection: TierSelection;
   /** True when the run left out the tiers' skip modules. */
   skipPackaging?: boolean;
+  /** Modules picked per tier (`-pl`), restored by "Rerun same". */
+  modules?: Partial<Record<TierKey, string[]>>;
+  /** Whether `-am` was added for the picked modules (recorded with modules). */
+  alsoMake?: boolean;
+  /** Exact per-tier arguments of a single-test run. */
+  argsOverride?: Partial<Record<TierKey, string[]>>;
+  /** Id of the release this run is a step of (History groups it under the release row). */
+  release?: string;
   startedAt: number;
 }
 
 const FLUSH_MS = 1000;
+const HEARTBEAT_TICKS = 10;
+const MAX_ERROR_LINES = 400;
 
 /**
  * Persists one run to <appData>/runs/<yyyyMMdd-HHmmss>/: per-tier `<tier>.log`
@@ -41,20 +52,37 @@ export class RunRecorder {
   private tiers: TierResult[] = [];
   private meta: RunMeta;
   private javaVersion?: string;
+  private runId: string;
+  private ticks = 0;
+  private done = false;
+  /** [ERROR] lines per tier (capped), for the summary's compile errors. */
+  private errorLines = new Map<TierKey, string[]>();
 
-  constructor(meta: RunMeta) {
+  /** `labels`: display label per tier, written into summary.json. */
+  constructor(meta: RunMeta, private labels: Partial<Record<TierKey, string>> = {}) {
     this.meta = meta;
+    this.runId = runFolderName(new Date(meta.startedAt));
   }
 
   async init(): Promise<void> {
-    this.dir = await join(await appDataDir(), "runs", runFolderName(new Date(this.meta.startedAt)));
+    this.dir = await join(await appDataDir(), "runs", this.runId);
     await mkdir(this.dir, { recursive: true });
     await this.writeJson("running");
-    this.timer = setInterval(() => this.flush(), FLUSH_MS);
+    await this.writeSummary("running").catch((e) => console.error("summary write failed", e));
+    this.timer = setInterval(() => {
+      this.flush();
+      // Heartbeat so a waiting MCP server can tell a live run from an interrupted one.
+      if (++this.ticks % HEARTBEAT_TICKS === 0) this.enqueue(() => this.writeSummary("running"));
+    }, FLUSH_MS);
   }
 
   log(tier: TierKey | null, line: string, _stream: LogStream): void {
     if (!this.dir) return;
+    if (tier && line.startsWith("[ERROR]")) {
+      let errs = this.errorLines.get(tier);
+      if (!errs) this.errorLines.set(tier, (errs = []));
+      if (errs.length < MAX_ERROR_LINES) errs.push(line);
+    }
     const file = `${tier ?? "run"}.log`;
     let buf = this.pending.get(file);
     if (!buf) this.pending.set(file, (buf = []));
@@ -69,6 +97,7 @@ export class RunRecorder {
     const i = this.tiers.findIndex((t) => t.tier === r.tier);
     if (i >= 0) this.tiers[i] = r;
     else this.tiers.push(r);
+    if (this.dir && !this.done) this.enqueue(() => this.writeSummary("running"));
   }
 
   private enqueue(fn: () => Promise<unknown>): void {
@@ -113,14 +142,39 @@ export class RunRecorder {
     await writeTextFile(await join(this.dir, "run.json"), JSON.stringify(json, null, 2));
   }
 
-  /** Flush remaining lines and write the final run.json. */
+  /** summary.json of the run plus live.json (the app-wide pointer to the active run) for the MCP server. */
+  private async writeSummary(status: string): Promise<void> {
+    const endedAt = status === "running" ? undefined : Date.now();
+    const summary = buildSummary({
+      runId: this.runId,
+      dir: this.dir,
+      workspace: this.meta.profile,
+      mode: this.meta.mode,
+      selection: this.meta.selection,
+      release: this.meta.release,
+      status,
+      startedAt: this.meta.startedAt,
+      endedAt,
+      javaVersion: this.javaVersion,
+      tiers: this.tiers,
+      labels: this.labels,
+      errorLines: this.errorLines,
+    });
+    await writeTextFile(await join(this.dir, SUMMARY_FILE), JSON.stringify(summary, null, 2));
+    const live = { runId: this.runId, dir: this.dir, status, startedAt: this.meta.startedAt, endedAt, updatedAt: Date.now() };
+    await writeTextFile(await join(await appDataDir(), LIVE_FILE), JSON.stringify(live));
+  }
+
+  /** Flush remaining lines and write the final run.json and summary.json. */
   async finish(result: RunResult): Promise<void> {
     if (!this.dir) return;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    this.done = true;
     this.flush();
     for (const t of result.tiers) this.tier(t);
     this.enqueue(() => this.writeJson(result.status));
+    this.enqueue(() => this.writeSummary(result.status));
     await this.chain;
   }
 }

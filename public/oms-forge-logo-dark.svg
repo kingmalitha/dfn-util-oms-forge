@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="407" viewBox="40 30 340 270">
+
+<!-- bolts -->
+<path transform="translate(-10 -28)" d="M70 120 L118 132 L108 140 L150 160 L100 150 L110 142 Z" fill="#E8772E"/>
+<path transform="translate(12 -30)" d="M340 118 L292 134 L302 141 L262 162 L312 150 L302 143 Z" fill="#E8772E"/>
+<!-- debris --><g fill="#E5E5E5"><path d="M178 190l6-3 4 5-6 4z"/><path d="M162 172l4-2 3 4-4 2z"/><path d="M250 186l6-2 3 5-6 3z"/></g>
+<!-- candles --><line x1="112" y1="158" x2="112" y2="212" stroke="#E5E5E5" stroke-width="5" stroke-linecap="round"/><rect x="102.0" y="168" width="20" height="32" rx="2" fill="#E5E5E5"/><line x1="142" y1="180" x2="142" y2="232" stroke="#E5E5E5" stroke-width="5" stroke-linecap="round"/><rect x="132.0" y="188" width="20" height="34" rx="2" fill="#E5E5E5"/><line x1="172" y1="200" x2="172" y2="250" stroke="#E5E5E5" stroke-width="5" stroke-linecap="round"/><rect x="162.0" y="208" width="20" height="32" rx="2" fill="#E5E5E5"/><line x1="258" y1="198" x2="258" y2="248" stroke="#E5E5E5" stroke-width="5" stroke-linecap="round"/><rect x="248.0" y="206" width="20" height="32" rx="2" fill="none" stroke="#E5E5E5" stroke-width="5"/><line x1="288" y1="176" x2="288" y2="226" stroke="#E5E5E5" stroke-width="5" stroke-linecap="round"/><rect x="278.0" y="184" width="20" height="32" rx="2" fill="none" stroke="#E5E5E5" stroke-width="5"/><line x1="318" y1="154" x2="318" y2="204" stroke="#E5E5E5" stroke-width="5" stroke-linecap="round"/><rect x="308.0" y="162" width="20" height="32" rx="2" fill="none" stroke="#E5E5E5" stroke-width="5"/><line x1="215" y1="212" x2="215" y2="276" stroke="#E5E5E5" stroke-width="5" stroke-linecap="round"/><rect x="204" y="214" width="22" height="18" rx="2" fill="#E8772E" stroke="#E5E5E5" stroke-width="4"/><!-- hammer -->
+<g transform="translate(206 146) rotate(-38)">
+<rect x="30" y="-12" width="118" height="24" rx="4" fill="#E5E5E5"/>
+<g stroke="#4B5563" stroke-width="4"><line x1="70" y1="-12" x2="62" y2="12"/><line x1="88" y1="-12" x2="80" y2="12"/><line x1="106" y1="-12" x2="98" y2="12"/><line x1="124" y1="-12" x2="116" y2="12"/></g>
+<rect x="138" y="-16" width="26" height="32" rx="5" fill="#9CA3AF" stroke="#E5E5E5" stroke-width="5"/>
+<path d="M-24 -52 L24 -52 L36 -40 L36 40 L24 52 L-24 52 L-36 40 L-36 -40 Z" fill="#6B7280" stroke="#E5E5E5" stroke-width="6" stroke-linejoin="round"/>
+<path d="M-20 -38 L20 -38 L20 38 L-20 38 Z" fill="#9CA3AF"/>
+<path d="M20 -38 L36 -40 M20 38 L36 40 M-20 -38 L-36 -40 M-20 38 L-36 40" stroke="#E5E5E5" stroke-width="3"/>
+</g>
+</svg>

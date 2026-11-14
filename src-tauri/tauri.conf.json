@@ -16,6 +16,7 @@
         "width": 1100,
         "height": 760,
         "decorations": false,
+        "backgroundColor": "#0a0a0a",
         "shadow": true
       }
     ],

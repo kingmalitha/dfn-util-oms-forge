@@ -1,4 +1,5 @@
 import { exists, readDir, readTextFile } from "@tauri-apps/plugin-fs";
+import { splitArgs } from "./maven";
 
 export interface FailedTest {
   /** Maven module folder relative to the tier folder (empty for the tier root). */
@@ -25,6 +26,8 @@ const REPORT_DIRS = ["surefire-reports", "failsafe-reports"] as const;
 const SKIP_DIRS = new Set(["target", "src", ".git", "node_modules", ".idea"]);
 const MAX_DEPTH = 4;
 const TRACE_LINES = 12;
+const TEST_SCAN_DEPTH = 14;
+const MAX_TEST_CLASSES = 3000;
 
 /** Find `target/<surefire|failsafe>-reports` folders under a tier folder (module depth limited). */
 export async function findReportDirs(tierDir: string): Promise<{ dir: string; module: string; source: FailedTest["source"] }[]> {
@@ -98,15 +101,53 @@ export async function collectTierDigest(tierDir: string): Promise<ReportDigest> 
   return total;
 }
 
+/** One test to run: a class, or one method of it when `method` is set. */
+export interface TestTarget {
+  module: string;
+  className: string;
+  method: string;
+  source: FailedTest["source"];
+}
+
 /**
- * `mvn -pl <module> test -Dtest=Class#method` for one failed test (failsafe uses verify/-Dit.test).
- * `modeArgs` are the args of the build mode that was used (e.g. the IT profile); `offline` adds -o.
+ * Maven args for one test: `-B -pl <module> test -Dtest=Class#method -DfailIfNoTests=false`
+ * (failsafe uses `verify` and `-Dit.test`). `modeArgs` are the args of the build mode that was used
+ * (e.g. the IT profile), `offline` adds -o, `extraArgs` are the tier's saved extra args.
  */
-export function rerunCommand(t: FailedTest, tierDir?: string, modeArgs = "", offline = true): string {
-  const cd = tierDir ? `cd /d "${tierDir}" && ` : "";
-  const pl = t.module ? `-pl ${t.module} ` : "";
+export function testArgs(t: TestTarget, modeArgs = "", offline = true, extraArgs = ""): string[] {
   const simple = t.className.split(".").pop() ?? t.className;
-  const extra = `${modeArgs.trim() ? ` ${modeArgs.trim()}` : ""}${offline ? " -o" : ""}`;
-  if (t.source === "failsafe") return `${cd}mvn ${pl}verify${extra} -Dit.test=${simple}#${t.method}`;
-  return `${cd}mvn ${pl}test${extra} -Dtest=${simple}#${t.method}`;
+  const sel = t.method ? `${simple}#${t.method}` : simple;
+  const failsafe = t.source === "failsafe";
+  return [
+    "-B",
+    ...(t.module ? ["-pl", t.module] : []),
+    failsafe ? "verify" : "test",
+    ...splitArgs(modeArgs),
+    ...(offline ? ["-o"] : []),
+    ...splitArgs(extraArgs),
+    `${failsafe ? "-Dit.test" : "-Dtest"}=${sel}`,
+    "-DfailIfNoTests=false",
+  ];
+}
+
+/** `mvn ...` line for one failed test, optionally prefixed with `cd` into the tier folder. Same args as a "Run test" run. */
+export function rerunCommand(t: FailedTest, tierDir?: string, modeArgs = "", offline = true, extraArgs = ""): string {
+  const cd = tierDir ? `cd /d "${tierDir}" && ` : "";
+  return `${cd}mvn ${testArgs(t, modeArgs, offline, extraArgs).join(" ")}`;
+}
+
+/** Simple names of test classes under `<module>/src/test/java` (read-only, depth capped), sorted. */
+export async function findTestClasses(tierDir: string, module: string): Promise<string[]> {
+  const sep = tierDir.includes("/") && !tierDir.includes("\\") ? "/" : "\\";
+  const root = [tierDir.replace(/[\\/]+$/, ""), ...module.split("/").filter(Boolean), "src", "test", "java"].join(sep);
+  const out = new Set<string>();
+  const walk = async (dir: string, depth: number): Promise<void> => {
+    if (out.size >= MAX_TEST_CLASSES) return;
+    for (const e of await readDir(dir).catch(() => [])) {
+      if (e.isDirectory && depth < TEST_SCAN_DEPTH) await walk(`${dir}${sep}${e.name}`, depth + 1);
+      else if (e.isFile && /(Test|Tests|TestCase|IT)\.java$/.test(e.name)) out.add(e.name.replace(/\.java$/, ""));
+    }
+  };
+  await walk(root, 0);
+  return [...out].sort();
 }

@@ -1,4 +1,5 @@
 import { load, type Store } from "@tauri-apps/plugin-store";
+import { DEFAULT_GIT_BLOCKED, GIT_ACTION_IDS, setGitBlocked } from "./gitCommands";
 
 /** Tier roles in build order. A tier must be installed before the one after it. */
 export const TIER_KEYS = ["core", "country", "custom"] as const;
@@ -49,6 +50,95 @@ export const DEFAULT_VERSION_CHECK: VersionCheckConfig = {
   parentArtifactPath: "project/parent/artifactId",
 };
 
+/** One release step: a tier built with one configured build mode (by id). */
+export interface ReleaseStep {
+  id: string;
+  tier: TierKey;
+  modeId: string;
+}
+
+export type EvidenceFormat = "pdf" | "docx";
+export const EVIDENCE_FORMATS: readonly EvidenceFormat[] = ["pdf", "docx"];
+
+/** MAIN releases from each tier's configured release branch; HOTFIX releases from a branch picked per tier. */
+export type ReleaseType = "main" | "hotfix";
+
+/** Release note settings of a profile. The text lists are comma separated (edited as plain text). */
+export interface ReleaseNoteConfig {
+  /** A .docx template with docxtemplater placeholders; empty means the built-in template. */
+  templatePath: string;
+  /** Build environment line of the Core / Country tier: tokens {version} and {prop:Name} of that tier's root POM. */
+  coreLabelTemplate: string;
+  countryLabelTemplate: string;
+  /** Commit type to note type, e.g. "FIX=BUG, BUG=BUG, NEW=NEW, CHG=CHG". Types not listed are unparsed. */
+  typeMap: string;
+  /** Commit types left out of the note by default. */
+  excludedTypes: string;
+  /** When the commits of one JIRA ID disagree on the type, the first listed wins. */
+  typePriority: string;
+}
+
+/** Per-profile release definition (Settings, Release tab). */
+export interface ReleaseConfig {
+  /** Steps run in order. */
+  steps: ReleaseStep[];
+  /** The artifact to deliver: a file matched by `pattern` (relative to the module folder) in a tier's module. */
+  artifact: { tier: TierKey; module: string; pattern: string };
+  /** Destination root folder (picked with the folder dialog so the app may write there). */
+  destination: string;
+  /** Folder below which the files go; tokens {dest} {label} {version} {date} {profile} {prop:Name}. */
+  pathTemplate: string;
+  formats: EvidenceFormat[];
+  /** Default release label, prefilled in the Create release view: tokens {version} {date} {profile} {prop:Name} (artifact tier's root POM). */
+  labelTemplate: string;
+  /** MAIN release branch per tier (a release must be built from it). */
+  mainBranch: Record<TierKey, string>;
+  /** Glob that filters the local branches offered for a HOTFIX release, e.g. "*-hotfix". */
+  hotfixPattern: string;
+  note: ReleaseNoteConfig;
+}
+
+export const DEFAULT_TYPE_MAP = "BUG=BUG, FIX=BUG, NEW=NEW, CHG=CHG";
+export const DEFAULT_EXCLUDED_TYPES = "TEST, REL";
+export const DEFAULT_TYPE_PRIORITY = "NEW, CHG, BUG";
+
+export function defaultReleaseNote(): ReleaseNoteConfig {
+  return {
+    templatePath: "",
+    coreLabelTemplate: "{version} (Core)",
+    countryLabelTemplate: "{version} (Country)",
+    typeMap: DEFAULT_TYPE_MAP,
+    excludedTypes: DEFAULT_EXCLUDED_TYPES,
+    typePriority: DEFAULT_TYPE_PRIORITY,
+  };
+}
+
+export const DEFAULT_RELEASE_TEMPLATE = "{dest}\\{label}\\";
+/** The default before release labels existed; a stored template equal to it is migrated to the new default. */
+const OLD_RELEASE_TEMPLATE = "{dest}\\{version}\\";
+
+export function defaultReleaseSteps(): ReleaseStep[] {
+  return TIER_KEYS.flatMap((tier) => ["unit", "it"].map((modeId) => ({ id: crypto.randomUUID(), tier, modeId })));
+}
+
+export function defaultRelease(): ReleaseConfig {
+  return {
+    steps: defaultReleaseSteps(),
+    artifact: { tier: "custom", module: "CustomPackage", pattern: "target/*.ear" },
+    destination: "",
+    pathTemplate: DEFAULT_RELEASE_TEMPLATE,
+    formats: ["pdf"],
+    labelTemplate: "{version}",
+    mainBranch: { core: "", country: "", custom: "" },
+    hotfixPattern: "*-hotfix",
+    note: defaultReleaseNote(),
+  };
+}
+
+/**
+ * The resolved ("legacy shaped") profile every consumer works with: the shared defaults with the
+ * workspace's overrides applied (see `resolveProfile`). It is never stored.
+ */
 export interface Profile {
   id: string;
   name: string;
@@ -58,6 +148,31 @@ export interface Profile {
   /** Base branch that ahead/behind is measured against (origin/<baseBranch>, cached refs only). */
   baseBranch: string;
   tiers: Record<TierKey, TierConfig>;
+  release: ReleaseConfig;
+}
+
+/** The overridable part of a tier. */
+export type TierDefaults = Omit<TierConfig, "path" | "label">;
+
+/** Shared defaults: every profile-level field except the identity (name, tier folders and labels). */
+export interface ProfileDefaults {
+  jdkId: string;
+  versionCheck: VersionCheckConfig;
+  baseBranch: string;
+  tiers: Record<TierKey, TierDefaults>;
+  release: ReleaseConfig;
+}
+
+/** Objects merge key by key; arrays and primitives are replaced as a whole. */
+export type DeepPartial<T> = T extends readonly unknown[] ? T : T extends object ? { [K in keyof T]?: DeepPartial<T[K]> } : T;
+export type ProfileOverrides = DeepPartial<ProfileDefaults>;
+
+/** A stored workspace: identity (name and the three tier folders) plus only what differs from the defaults. */
+export interface ProfileRecord {
+  id: string;
+  name: string;
+  tiers: Record<TierKey, { path: string; label: string }>;
+  overrides: ProfileOverrides;
 }
 
 export interface BuildModeConfig {
@@ -70,8 +185,18 @@ export interface BuildModeConfig {
   clean: boolean;
 }
 
+/** JIRA Cloud connection. The API token is NOT here: it lives in the OS credential store (see secrets.ts). */
+export interface JiraConfig {
+  /** Site URL, e.g. https://your-site.atlassian.net. */
+  baseUrl: string;
+  /** Atlassian account email used for Basic auth together with the API token. */
+  email: string;
+}
+
 export interface Settings {
-  profiles: Profile[];
+  /** Shared defaults of every workspace; a workspace overrides single fields in `profiles[].overrides`. */
+  defaults: ProfileDefaults;
+  profiles: ProfileRecord[];
   activeProfileId: string;
   /** Known JDKs; each profile selects one by id. */
   jdks: Jdk[];
@@ -87,6 +212,8 @@ export interface Settings {
   buildModes: BuildModeConfig[];
   /** Local Maven repository; `%USERPROFILE%` is expanded at use. */
   m2Repo: string;
+  /** Group path under the local repository that the Artifacts page scans and cleans (forward slashes, e.g. "com/dfn/oms"). */
+  m2CleanupPath: string;
   /** Desktop notification when a run finishes while the window is not focused. */
   notifyOnFinish: boolean;
   /** Run folders kept in history; older ones are pruned at startup. */
@@ -95,6 +222,16 @@ export interface Settings {
   mavenOpts: string;
   /** Machine RAM in GB, typed by the user (not detectable from the webview); 0 means unknown. */
   ramGb: number;
+  /** JIRA site and account (no secret). */
+  jira: JiraConfig;
+  /** Author written into the revision history of a release note. */
+  releaseAuthor: string;
+  /** Git actions (ids from gitCommands.ts) that may not run. Write actions are blocked by default. */
+  git: { blocked: string[] };
+  /** MCP: HTTP server in the app (localhost `port`), auto-approve for Claude's build requests, and the stdio fallback's path (empty: derived from the dev location). */
+  mcp: { enabled: boolean; port: number; autoApprove: boolean; serverPath: string };
+  /** Integrations switched on/off by id. A missing id means on. MCP is not here: its switch is mcp.enabled. */
+  integrations: { enabled: Record<string, boolean> };
 }
 
 export const DEFAULT_JDK: Jdk = {
@@ -103,16 +240,65 @@ export const DEFAULT_JDK: Jdk = {
   path: "C:\\Users\\malithab\\scoop\\apps\\openjdk8-redhat\\current",
 };
 
-export const SFC_PROFILE: Profile = {
+/** The seeded SFC values on top of a release config (the only place brokerage names live). */
+function sfcRelease(r: ReleaseConfig): ReleaseConfig {
+  return {
+    ...r,
+    labelTemplate: "{prop:CustomOMS_V_Prefix}{prop:Custom_V}",
+    mainBranch: { core: "development_sfc", country: "development_sfc", custom: "development_sfc" },
+    note: {
+      ...r.note,
+      coreLabelTemplate: "{prop:OMS_V_Prefix}{prop:OMS_V} (Core)",
+      countryLabelTemplate: "{prop:CountryOMS_V_Prefix}{prop:Country_V}_{prop:OMS_V_Suffix} (Country)",
+    },
+  };
+}
+
+const SFC_BASE_BRANCH = "development_sfc";
+const SFC_SKIP_MODULES: Record<TierKey, string[]> = {
+  core: ["OMSPkg", "PostIntegration"],
+  country: ["CountryPackage"],
+  custom: ["CustomPackage", "CustomIntegrationTestWeb"],
+};
+
+/** Neutral defaults for a fresh install (no brokerage values). */
+export function defaultProfileDefaults(jdkId = DEFAULT_JDK.id): ProfileDefaults {
+  const tier = (): TierDefaults => ({ extraArgs: "", baseBranch: "", skipModules: [], threads: "off" });
+  return {
+    jdkId,
+    versionCheck: { ...DEFAULT_VERSION_CHECK },
+    baseBranch: "",
+    tiers: { core: tier(), country: tier(), custom: tier() },
+    release: defaultRelease(),
+  };
+}
+
+const SFC_ROOT = "D:\\PROJECTS\\OMS\\WORKSPACES\\SFC";
+
+/** The seeded workspace: its paths and its values that differ from the neutral defaults (the only place brokerage names live). */
+export const SFC_PROFILE: ProfileRecord = {
   id: "sfc",
   name: "SFC",
-  jdkId: DEFAULT_JDK.id,
-  versionCheck: DEFAULT_VERSION_CHECK,
-  baseBranch: "development_sfc",
   tiers: {
-    core: { path: "D:\\PROJECTS\\OMS\\WORKSPACES\\SFC\\gbl_x_ntpoms", label: "", extraArgs: "", baseBranch: "", skipModules: ["OMSPkg", "PostIntegration"], threads: "off" },
-    country: { path: "D:\\PROJECTS\\OMS\\WORKSPACES\\SFC\\sa_x_ntpoms", label: "", extraArgs: "-DforkCount=0", baseBranch: "", skipModules: ["CountryPackage"], threads: "off" },
-    custom: { path: "D:\\PROJECTS\\OMS\\WORKSPACES\\SFC\\sa_sfc_ntpoms", label: "", extraArgs: "", baseBranch: "", skipModules: ["CustomPackage", "CustomIntegrationTestWeb"], threads: "off" },
+    core: { path: `${SFC_ROOT}\\gbl_x_ntpoms`, label: "" },
+    country: { path: `${SFC_ROOT}\\sa_x_ntpoms`, label: "" },
+    custom: { path: `${SFC_ROOT}\\sa_sfc_ntpoms`, label: "" },
+  },
+  overrides: {
+    baseBranch: SFC_BASE_BRANCH,
+    tiers: {
+      core: { skipModules: SFC_SKIP_MODULES.core },
+      country: { extraArgs: "-DforkCount=0", skipModules: SFC_SKIP_MODULES.country },
+      custom: { skipModules: SFC_SKIP_MODULES.custom },
+    },
+    release: {
+      labelTemplate: sfcRelease(defaultRelease()).labelTemplate,
+      mainBranch: sfcRelease(defaultRelease()).mainBranch,
+      note: {
+        coreLabelTemplate: sfcRelease(defaultRelease()).note.coreLabelTemplate,
+        countryLabelTemplate: sfcRelease(defaultRelease()).note.countryLabelTemplate,
+      },
+    },
   },
 };
 
@@ -123,6 +309,7 @@ export const DEFAULT_BUILD_MODES: BuildModeConfig[] = [
 ];
 
 export const DEFAULT_SETTINGS: Settings = {
+  defaults: defaultProfileDefaults(),
   profiles: [SFC_PROFILE],
   activeProfileId: SFC_PROFILE.id,
   jdks: [DEFAULT_JDK],
@@ -132,10 +319,18 @@ export const DEFAULT_SETTINGS: Settings = {
   offline: true,
   buildModes: DEFAULT_BUILD_MODES,
   m2Repo: "%USERPROFILE%\\.m2\\repository",
+  // Seeded for the SFC setup (the OMS group); other brokerages overwrite it.
+  m2CleanupPath: "com/dfn/oms",
   notifyOnFinish: true,
   keepRuns: 50,
   mavenOpts: "",
   ramGb: 0,
+  // A site, not a path; seeded for the SFC setup. Other users overwrite it in Settings.
+  jira: { baseUrl: "https://directfn-jira.atlassian.net", email: "" },
+  releaseAuthor: "",
+  git: { blocked: DEFAULT_GIT_BLOCKED },
+  mcp: { enabled: false, port: 47821, autoApprove: false, serverPath: "" },
+  integrations: { enabled: {} },
 };
 
 const STORE_FILE = "settings.json";
@@ -154,7 +349,15 @@ function cloneDefaults(): Settings {
 
 /** Old stored shape: a tier `folder` name under a profile `root`. */
 type StoredTier = Partial<TierConfig> & { folder?: string };
-type StoredProfile = Omit<Partial<Profile>, "tiers"> & { root?: string; tiers?: Partial<Record<TierKey, StoredTier>> };
+type StoredProfile = Omit<Partial<Profile>, "tiers" | "release"> & {
+  root?: string;
+  tiers?: Partial<Record<TierKey, StoredTier>>;
+  release?: Partial<Omit<ReleaseConfig, "artifact" | "mainBranch" | "note">> & {
+    artifact?: Partial<ReleaseConfig["artifact"]>;
+    mainBranch?: Partial<Record<TierKey, string>>;
+    note?: Partial<ReleaseNoteConfig>;
+  };
+};
 
 /** Join a root and a folder name using the root's separator. */
 function joinPath(root: string, folder: string): string {
@@ -176,9 +379,48 @@ function normalizeTier(t: StoredTier | undefined, root: string, seed: string[]):
   };
 }
 
+/** Migration: profiles stored before releases existed get the defaults. */
+function normalizeRelease(r: StoredProfile["release"], profileId?: string): ReleaseConfig {
+  const d = profileId === SFC_PROFILE.id ? sfcRelease(defaultRelease()) : defaultRelease();
+  const steps = Array.isArray(r?.steps)
+    ? r.steps
+        .filter((s) => (TIER_KEYS as readonly string[]).includes(s?.tier as string))
+        .map((s) => ({ id: s.id || crypto.randomUUID(), tier: s.tier as TierKey, modeId: s.modeId ?? "" }))
+    : d.steps;
+  const formats = Array.isArray(r?.formats) ? EVIDENCE_FORMATS.filter((f) => r.formats!.includes(f)) : d.formats;
+  const a = r?.artifact;
+  return {
+    steps,
+    artifact: {
+      tier: (TIER_KEYS as readonly string[]).includes(a?.tier as string) ? (a!.tier as TierKey) : d.artifact.tier,
+      module: a?.module ?? d.artifact.module,
+      pattern: a?.pattern ?? d.artifact.pattern,
+    },
+    destination: r?.destination ?? d.destination,
+    // Migration: the old default folder template follows the new label default; a customised one is kept.
+    pathTemplate: r?.pathTemplate?.trim() && r.pathTemplate !== OLD_RELEASE_TEMPLATE ? r.pathTemplate : d.pathTemplate,
+    formats,
+    labelTemplate: r?.labelTemplate?.trim() ? r.labelTemplate : d.labelTemplate,
+    mainBranch: {
+      core: r?.mainBranch?.core ?? d.mainBranch.core,
+      country: r?.mainBranch?.country ?? d.mainBranch.country,
+      custom: r?.mainBranch?.custom ?? d.mainBranch.custom,
+    },
+    hotfixPattern: r?.hotfixPattern ?? d.hotfixPattern,
+    note: {
+      templatePath: r?.note?.templatePath ?? d.note.templatePath,
+      coreLabelTemplate: r?.note?.coreLabelTemplate?.trim() ? r.note.coreLabelTemplate : d.note.coreLabelTemplate,
+      countryLabelTemplate: r?.note?.countryLabelTemplate?.trim() ? r.note.countryLabelTemplate : d.note.countryLabelTemplate,
+      typeMap: r?.note?.typeMap?.trim() ? r.note.typeMap : d.note.typeMap,
+      excludedTypes: r?.note?.excludedTypes ?? d.note.excludedTypes,
+      typePriority: r?.note?.typePriority?.trim() ? r.note.typePriority : d.note.typePriority,
+    },
+  };
+}
+
 export function normalizeProfile(p: StoredProfile): Profile {
   const root = p.root ?? "";
-  const seed = (k: TierKey) => (p.id === SFC_PROFILE.id ? [...SFC_PROFILE.tiers[k].skipModules] : []);
+  const seed = (k: TierKey) => (p.id === SFC_PROFILE.id ? [...SFC_SKIP_MODULES[k]] : []);
   return {
     id: p.id || crypto.randomUUID(),
     name: p.name ?? "",
@@ -190,12 +432,13 @@ export function normalizeProfile(p: StoredProfile): Profile {
       parentArtifactPath: p.versionCheck?.parentArtifactPath || DEFAULT_VERSION_CHECK.parentArtifactPath,
     },
     // Migration: the seeded SFC profile gets its known base branch; other profiles start empty.
-    baseBranch: p.baseBranch ?? (p.id === SFC_PROFILE.id ? SFC_PROFILE.baseBranch : ""),
+    baseBranch: p.baseBranch ?? (p.id === SFC_PROFILE.id ? SFC_BASE_BRANCH : ""),
     tiers: {
       core: normalizeTier(p.tiers?.core, root, seed("core")),
       country: normalizeTier(p.tiers?.country, root, seed("country")),
       custom: normalizeTier(p.tiers?.custom, root, seed("custom")),
     },
+    release: normalizeRelease(p.release, p.id),
   };
 }
 
@@ -203,7 +446,68 @@ function normalizeJdk(j: Partial<Jdk>): Jdk {
   return { id: j.id || crypto.randomUUID(), name: j.name ?? "", path: j.path ?? "" };
 }
 
-type StoredSettings = Omit<Partial<Settings>, "profiles"> & { javaHome?: string; profiles?: StoredProfile[] };
+type StoredSettings = Omit<Partial<Settings>, "profiles" | "defaults"> & { javaHome?: string; defaults?: unknown; profiles?: unknown[] };
+
+function isPlain(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** `base` with `over` applied: objects merge key by key, arrays and primitives are replaced as a whole. Returns fresh data. */
+export function mergeDeep<T>(base: T, over: unknown): T {
+  if (over === undefined) return structuredClone(base);
+  if (isPlain(base) && isPlain(over)) {
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(base)) out[k] = mergeDeep(base[k], over[k]);
+    for (const k of Object.keys(over)) if (!(k in out) && over[k] !== undefined) out[k] = structuredClone(over[k]);
+    return out as T;
+  }
+  return structuredClone(over) as T;
+}
+
+/** Equality for override comparison: step ids are random and ignored. */
+const stable = (v: unknown) => JSON.stringify(v, (k, x) => (k === "id" ? undefined : x));
+
+/** The parts of `full` that differ from `base` (same shape, only changed leaves); undefined when nothing differs. */
+function diffOverrides(base: unknown, full: unknown): unknown {
+  if (isPlain(base) && isPlain(full)) {
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(full)) {
+      const d = diffOverrides(base[k], full[k]);
+      if (d !== undefined) out[k] = d;
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  }
+  return stable(base) === stable(full) ? undefined : structuredClone(full);
+}
+
+/** The overridable fields of a resolved profile. */
+function extractDefaults(p: Profile): ProfileDefaults {
+  const tier = (k: TierKey): TierDefaults => {
+    const { extraArgs, baseBranch, skipModules, threads } = p.tiers[k];
+    return { extraArgs, baseBranch, skipModules, threads };
+  };
+  return {
+    jdkId: p.jdkId,
+    versionCheck: p.versionCheck,
+    baseBranch: p.baseBranch,
+    tiers: { core: tier("core"), country: tier("country"), custom: tier("custom") },
+    release: p.release,
+  };
+}
+
+/** Validate a stored workspace against the defaults: keep identity, re-derive the overrides from the merged, normalized result. */
+function normalizeRecord(raw: unknown, defaults: ProfileDefaults): ProfileRecord {
+  const p = (isPlain(raw) ? raw : {}) as { id?: string; name?: string; tiers?: Partial<Record<TierKey, { path?: string; label?: string }>>; overrides?: unknown };
+  const merged = mergeDeep(defaults, isPlain(p.overrides) ? p.overrides : {});
+  const full = normalizeProfile({ ...(merged as unknown as StoredProfile), id: "_" });
+  const tier = (k: TierKey) => ({ path: p.tiers?.[k]?.path ?? "", label: p.tiers?.[k]?.label ?? "" });
+  return {
+    id: p.id || crypto.randomUUID(),
+    name: p.name ?? "",
+    tiers: { core: tier("core"), country: tier("country"), custom: tier("custom") },
+    overrides: (diffOverrides(defaults, extractDefaults(full)) ?? {}) as ProfileOverrides,
+  };
+}
 
 /** Fill gaps in stored data and migrate the old global `javaHome` into a JDK entry. */
 export function normalizeSettings(raw: StoredSettings | undefined): Settings {
@@ -214,13 +518,40 @@ export function normalizeSettings(raw: StoredSettings | undefined): Settings {
     // Migration: old settings had a single global javaHome.
     jdks = raw.javaHome ? [{ ...DEFAULT_JDK, id: "migrated", name: "JDK", path: raw.javaHome }] : d.jdks;
   }
-  const profiles = (Array.isArray(raw.profiles) && raw.profiles.length > 0 ? raw.profiles : d.profiles)
-    .map(normalizeProfile)
-    .map((p) => (jdks.some((j) => j.id === p.jdkId) ? p : { ...p, jdkId: jdks[0].id }));
+  const stored = Array.isArray(raw.profiles) && raw.profiles.length > 0 ? raw.profiles : null;
+  let defaults: ProfileDefaults;
+  let profiles: ProfileRecord[];
+  if (isPlain(raw.defaults)) {
+    defaults = extractDefaults(normalizeProfile({ ...(raw.defaults as StoredProfile), id: "_" }));
+    profiles = (stored ?? d.profiles).map((p) => normalizeRecord(p, defaults));
+  } else if (stored) {
+    // Migration: profiles held every field. The active (else first) profile becomes the shared defaults;
+    // each profile keeps only the fields that differ from them as overrides.
+    const legacy = stored.map((p) => normalizeProfile(p as StoredProfile));
+    const base = legacy.find((p) => p.id === raw.activeProfileId) ?? legacy[0];
+    defaults = extractDefaults(base);
+    profiles = legacy.map((p) => ({
+      id: p.id,
+      name: p.name,
+      tiers: {
+        core: { path: p.tiers.core.path, label: p.tiers.core.label },
+        country: { path: p.tiers.country.path, label: p.tiers.country.label },
+        custom: { path: p.tiers.custom.path, label: p.tiers.custom.label },
+      },
+      overrides: (diffOverrides(defaults, extractDefaults(p)) ?? {}) as ProfileOverrides,
+    }));
+  } else {
+    defaults = d.defaults;
+    profiles = d.profiles;
+  }
+  const jdkOk = (id: unknown) => jdks.some((j) => j.id === id);
+  if (!jdkOk(defaults.jdkId)) defaults.jdkId = jdks[0].id;
+  for (const p of profiles) if (p.overrides.jdkId !== undefined && !jdkOk(p.overrides.jdkId)) delete p.overrides.jdkId;
   const activeProfileId = profiles.some((p) => p.id === raw.activeProfileId)
     ? (raw.activeProfileId as string)
     : profiles[0].id;
   return {
+    defaults,
     profiles,
     activeProfileId,
     jdks,
@@ -233,11 +564,43 @@ export function normalizeSettings(raw: StoredSettings | undefined): Settings {
       ? raw.buildModes.map((m) => ({ id: m.id || crypto.randomUUID(), name: m.name ?? "", args: m.args ?? "", clean: m.clean ?? true }))
       : d.buildModes,
     m2Repo: raw.m2Repo ?? d.m2Repo,
+    // Migration: settings stored before the Artifacts rework get the seeded cleanup group path.
+    m2CleanupPath: typeof raw.m2CleanupPath === "string" ? raw.m2CleanupPath : d.m2CleanupPath,
     notifyOnFinish: raw.notifyOnFinish ?? d.notifyOnFinish,
     keepRuns: Number.isInteger(raw.keepRuns) && (raw.keepRuns as number) >= 1 ? (raw.keepRuns as number) : d.keepRuns,
     mavenOpts: raw.mavenOpts ?? d.mavenOpts,
     ramGb: typeof raw.ramGb === "number" && raw.ramGb > 0 ? raw.ramGb : d.ramGb,
+    // Migration: settings stored before the JIRA integration get the seeded site and an empty email.
+    jira: { baseUrl: raw.jira?.baseUrl ?? d.jira.baseUrl, email: raw.jira?.email ?? d.jira.email },
+    releaseAuthor: raw.releaseAuthor ?? d.releaseAuthor,
+    // Migration: settings stored before the git gate block the write actions; unknown ids are dropped.
+    git: {
+      blocked: Array.isArray(raw.git?.blocked) ? raw.git.blocked.filter((id) => GIT_ACTION_IDS.includes(id)) : [...DEFAULT_GIT_BLOCKED],
+    },
+    // Migration: settings stored before the MCP page have no server path (derived at runtime); before the HTTP server, no enabled/port/autoApprove.
+    mcp: {
+      enabled: typeof raw.mcp?.enabled === "boolean" ? raw.mcp.enabled : d.mcp.enabled,
+      port: Number.isInteger(raw.mcp?.port) && (raw.mcp!.port as number) >= 1024 && (raw.mcp!.port as number) <= 65535 ? (raw.mcp!.port as number) : d.mcp.port,
+      autoApprove: typeof raw.mcp?.autoApprove === "boolean" ? raw.mcp.autoApprove : d.mcp.autoApprove,
+      serverPath: typeof raw.mcp?.serverPath === "string" ? raw.mcp.serverPath : d.mcp.serverPath,
+    },
+    // Migration: settings stored before integration switches have none (all on); only boolean values are kept, and mcp lives in mcp.enabled.
+    integrations: {
+      enabled: Object.fromEntries(
+        Object.entries(raw.integrations?.enabled ?? {}).filter(([id, v]) => id !== "mcp" && typeof v === "boolean"),
+      ) as Record<string, boolean>,
+    },
   };
+}
+
+/** Whether an integration is switched on (MCP reads mcp.enabled; the others default to on). */
+export function isIntegrationEnabled(s: Settings, id: string): boolean {
+  return id === "mcp" ? s.mcp.enabled : (s.integrations.enabled[id] ?? true);
+}
+
+/** The settings patch that switches an integration on or off. */
+export function integrationEnabledPatch(s: Settings, id: string, on: boolean): Partial<Settings> {
+  return id === "mcp" ? { mcp: { ...s.mcp, enabled: on } } : { integrations: { enabled: { ...s.integrations.enabled, [id]: on } } };
 }
 
 /** Load settings; seeds defaults on first run and persists migrated/normalized data. */
@@ -245,22 +608,112 @@ export async function loadSettings(): Promise<Settings> {
   const store = await getStore();
   const raw = await store.get<StoredSettings>(KEY);
   const settings = normalizeSettings(raw);
+  setGitBlocked(settings.git.blocked);
   if (!raw || JSON.stringify(raw) !== JSON.stringify(settings)) await saveSettings(settings);
   return settings;
 }
 
 export async function saveSettings(settings: Settings): Promise<void> {
+  setGitBlocked(settings.git.blocked);
   const store = await getStore();
   await store.set(KEY, settings);
   await store.save();
 }
 
-export function getActiveProfile(settings: Settings): Profile {
-  return settings.profiles.find((p) => p.id === settings.activeProfileId) ?? settings.profiles[0];
+/** Replace the stored settings with the first-run defaults. */
+export async function resetSettings(): Promise<void> {
+  await saveSettings(cloneDefaults());
 }
 
-export function newProfile(name = "New profile", jdkId = ""): Profile {
-  return normalizeProfile({ name, jdkId });
+/** Merge the shared defaults with one workspace: the override where set, else the default. */
+export function resolveRecord(defaults: ProfileDefaults, rec: ProfileRecord): Profile {
+  const m = mergeDeep(defaults, rec.overrides);
+  const tier = (k: TierKey): TierConfig => ({ ...m.tiers[k], path: rec.tiers[k].path, label: rec.tiers[k].label });
+  return {
+    id: rec.id,
+    name: rec.name,
+    jdkId: m.jdkId,
+    versionCheck: m.versionCheck,
+    baseBranch: m.baseBranch,
+    tiers: { core: tier("core"), country: tier("country"), custom: tier("custom") },
+    release: m.release,
+  };
+}
+
+/** The stored workspace with this id; without an id the active one (else the first). */
+export function getRecord(settings: Settings, id?: string): ProfileRecord {
+  return settings.profiles.find((p) => p.id === (id ?? settings.activeProfileId)) ?? settings.profiles[0];
+}
+
+/**
+ * The fully merged, legacy-shaped profile of a workspace (default: the active one).
+ * Every consumer reads the profile through this (or `getActiveProfile`), never `settings.profiles` directly.
+ */
+export function resolveProfile(settings: Settings, id?: string): Profile {
+  return resolveRecord(settings.defaults, getRecord(settings, id));
+}
+
+export function getActiveProfile(settings: Settings): Profile {
+  return resolveProfile(settings);
+}
+
+/** The resolved profile with this name (run and release records store the name), if it still exists. */
+export function profileByName(settings: Settings, name: string): Profile | undefined {
+  const rec = settings.profiles.find((p) => p.name === name);
+  return rec ? resolveRecord(settings.defaults, rec) : undefined;
+}
+
+/** A new workspace: name, the three folders (an empty label shows the folder name) and only the accepted overrides. */
+export function newProfile(name = "New workspace", paths: Partial<Record<TierKey, string>> = {}, overrides: ProfileOverrides = {}): ProfileRecord {
+  const tier = (k: TierKey) => ({ path: paths[k] ?? "", label: "" });
+  return {
+    id: crypto.randomUUID(),
+    name,
+    tiers: { core: tier("core"), country: tier("country"), custom: tier("custom") },
+    overrides: structuredClone(overrides),
+  };
+}
+
+/** Value at a dotted path (e.g. `release.mainBranch.core`), undefined when missing. */
+export function getPath(obj: unknown, path: string): unknown {
+  let cur: unknown = obj;
+  for (const key of path.split(".")) {
+    if (!isPlain(cur)) return undefined;
+    cur = cur[key];
+  }
+  return cur;
+}
+
+/** Set the value at a dotted path, creating the objects on the way. */
+export function setPath(obj: object, path: string, value: unknown): void {
+  const keys = path.split(".");
+  let cur = obj as Record<string, unknown>;
+  for (const key of keys.slice(0, -1)) {
+    if (!isPlain(cur[key])) cur[key] = {};
+    cur = cur[key] as Record<string, unknown>;
+  }
+  cur[keys[keys.length - 1]] = structuredClone(value);
+}
+
+/** Remove the value at a dotted path and any object left empty by it (the field then inherits again). */
+export function clearPath(obj: object, path: string): void {
+  const keys = path.split(".");
+  const trail: Record<string, unknown>[] = [obj as Record<string, unknown>];
+  for (const key of keys.slice(0, -1)) {
+    const next = trail[trail.length - 1][key];
+    if (!isPlain(next)) return;
+    trail.push(next);
+  }
+  delete trail[trail.length - 1][keys[keys.length - 1]];
+  for (let i = trail.length - 1; i > 0; i--) {
+    if (Object.keys(trail[i]).length > 0) break;
+    delete trail[i - 1][keys[i - 1]];
+  }
+}
+
+/** True when the workspace overrides the field at this dotted path. */
+export function hasOverride(rec: ProfileRecord, path: string): boolean {
+  return getPath(rec.overrides, path) !== undefined;
 }
 
 export function newJdk(name = "New JDK"): Jdk {

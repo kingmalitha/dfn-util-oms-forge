@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { lineLevel, type LogLine, type LogStore } from "@/lib/logstore";
+import { onLogAction } from "@/lib/uiBus";
 import { tierRole, type TierKey } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 
@@ -39,6 +40,7 @@ export function LogViewer({ store, tierKeys, tierLabels, emptyText = "Maven outp
   const [height, setHeight] = useState(400);
   const [maximized, setMaximized] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
 
   // `version` changes whenever the store has new lines; the arrays are mutated in place.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -60,15 +62,21 @@ export function LogViewer({ store, tierKeys, tierLabels, emptyText = "Maven outp
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setHeight(el.clientHeight));
+    // Maximize/restore and window resizes change the box size: recompute the visible window.
+    const sync = () => {
+      setHeight(el.clientHeight);
+      setScrollTop(el.scrollTop);
+    };
+    const ro = new ResizeObserver(sync);
     ro.observe(el);
-    setHeight(el.clientHeight);
+    sync();
     return () => ro.disconnect();
   }, []);
 
   useEffect(() => {
     if (!maximized) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMaximized(false);
+    // An open dialog or palette handles Esc first (it marks the event as handled).
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && setMaximized(false);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [maximized]);
@@ -104,6 +112,15 @@ export function LogViewer({ store, tierKeys, tierLabels, emptyText = "Maven outp
     if (i >= 0) jumpTo(i);
   };
 
+  // Command palette actions. The handler is kept in a ref so it always sees the current lines.
+  const actionRef = useRef<(a: "toggle-maximize" | "first-error" | "focus-search") => void>(() => {});
+  actionRef.current = (a) => {
+    if (a === "toggle-maximize") setMaximized((m) => !m);
+    else if (a === "first-error") jumpFirstError();
+    else searchBox.current?.focus();
+  };
+  useEffect(() => onLogAction((a) => actionRef.current(a)), []);
+
   const first = Math.max(0, Math.floor(scrollTop / ROW) - OVERSCAN);
   const last = Math.min(lines.length, Math.ceil((scrollTop + height) / ROW) + OVERSCAN);
   const rows = [];
@@ -130,7 +147,8 @@ export function LogViewer({ store, tierKeys, tierLabels, emptyText = "Maven outp
       aria-label="Build log"
       className={cn(
         "bg-card flex flex-col overflow-hidden border",
-        maximized ? "fixed inset-x-0 top-8 bottom-0 z-50" : "min-h-40 flex-1",
+        // Maximized: fills the page content area (the `relative` wrapper in App), not the whole window.
+        maximized ? "absolute inset-0 z-20" : "min-h-40 flex-1",
       )}
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-5 py-3">
@@ -148,6 +166,7 @@ export function LogViewer({ store, tierKeys, tierLabels, emptyText = "Maven outp
           <div className="relative">
             <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2" />
             <Input
+              ref={searchBox}
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);

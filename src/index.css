@@ -137,6 +137,32 @@
   }
 }
 
+/* Trace title shimmer while a check runs; plain text for reduced motion. */
+@keyframes shimmer-sweep {
+  to {
+    background-position: -200% 0;
+  }
+}
+.shimmer {
+  background: linear-gradient(90deg, currentColor 40%, oklch(1 0 0 / 90%) 50%, currentColor 60%) 200% 0 / 200% 100% no-repeat;
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: shimmer-sweep 1.6s linear infinite;
+}
+.shimmer-none {
+  background: none;
+  -webkit-text-fill-color: currentColor;
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .shimmer {
+    background: none;
+    -webkit-text-fill-color: currentColor;
+    animation: none;
+  }
+}
+
 /* Running indicator: a soft expanding ring, disabled for reduced motion. */
 @keyframes ping-soft {
   0% {
@@ -165,7 +191,7 @@
 .dark {
   --background: #0a0a0a;
   --foreground: #fafafa;
-  --card: #171717;
+  --card: #0f0f0f;
   --card-foreground: #fafafa;
   --popover: #1c1c1c;
   --popover-foreground: #fafafa;
@@ -178,7 +204,7 @@
   --accent: #262626;
   --accent-foreground: #fafafa;
   --destructive: oklch(0.68 0.12 25);
-  --border: oklch(1 0 0 / 10%);
+  --border: #222222;
   --input: oklch(1 0 0 / 18%);
   --ring: #737373;
   --chart-1: oklch(0.87 0 0);

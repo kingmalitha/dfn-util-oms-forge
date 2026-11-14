@@ -1,8 +1,9 @@
-import { AlertTriangle, Copy } from "lucide-react";
+import { AlertTriangle, Copy, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { rerunCommand } from "@/lib/reports";
+import { rerunCommand, type FailedTest } from "@/lib/reports";
 import type { TierResult } from "@/lib/runner";
 import type { TierKey } from "@/lib/settings";
+import { cn } from "@/lib/utils";
 
 interface Props {
   tiers: Partial<Record<TierKey, TierResult>>;
@@ -13,17 +14,27 @@ interface Props {
   /** Args of the build mode last run (e.g. the IT profile), reused in rerun commands. */
   modeArgs: string;
   offline: boolean;
+  /** Each tier's saved extra args, added to rerun commands (like a "Run test" run). */
+  tierExtraArgs?: Record<TierKey, string>;
+  /** Shows a "Run" button per failed test (the live run screen only). */
+  onRunTest?: (tier: TierKey, test: FailedTest) => void;
+  /** Disables the Run buttons while a build runs. */
+  busy?: boolean;
+  /** Shown instead of nothing when there are no failures (the Tests page). */
+  emptyText?: string;
+  /** Extra classes for the panel (e.g. a taller max height). */
+  className?: string;
 }
 
 /** Failed tests per tier (from surefire/failsafe reports) and crash files, with copy-rerun actions. */
-export function TestDigest({ tiers, tierKeys, tierLabels, tierPaths, modeArgs, offline }: Props) {
+export function TestDigest({ tiers, tierKeys, tierLabels, tierPaths, modeArgs, offline, tierExtraArgs, onRunTest, busy, emptyText, className }: Props) {
   const shown = tierKeys.filter((k) => {
     const r = tiers[k];
     return r && ((r.digest && r.digest.failed.length > 0) || r.crashed);
   });
-  if (shown.length === 0) return null;
+  if (shown.length === 0) return emptyText ? <p className="text-muted-foreground text-xs">{emptyText}</p> : null;
   return (
-    <section aria-label="Failed tests" className="bg-card max-h-56 shrink-0 space-y-5 overflow-auto border p-5 text-xs">
+    <section aria-label="Failed tests" className={cn("bg-card max-h-56 shrink-0 space-y-5 overflow-auto border p-5 text-xs", className)}>
       {shown.map((k) => {
         const r = tiers[k]!;
         const d = r.digest;
@@ -56,7 +67,7 @@ export function TestDigest({ tiers, tierKeys, tierLabels, tierPaths, modeArgs, o
               </div>
             )}
             {d?.failed.map((t, i) => {
-              const cmd = rerunCommand(t, tierPaths[k], modeArgs, offline);
+              const cmd = rerunCommand(t, tierPaths[k], modeArgs, offline, tierExtraArgs?.[k]);
               return (
                 <div key={i} className="hover:bg-secondary flex items-start gap-2 px-2 py-1.5">
                   <div className="min-w-0 flex-1" title={t.trace}>
@@ -66,6 +77,11 @@ export function TestDigest({ tiers, tierKeys, tierLabels, tierPaths, modeArgs, o
                     {t.module && <span className="text-muted-foreground"> [{t.module}]</span>}
                     <div className="text-muted-foreground truncate">{t.message}</div>
                   </div>
+                  {onRunTest && (
+                    <Button size="sm" variant="ghost" className="h-7" disabled={busy} title="Run only this test" onClick={() => onRunTest(k, t)}>
+                      <Play /> Run
+                    </Button>
+                  )}
                   <Button size="sm" variant="ghost" className="h-7" title={cmd} onClick={() => void navigator.clipboard.writeText(cmd)}>
                     <Copy /> Copy rerun
                   </Button>

@@ -12,16 +12,38 @@ Read `PLAN.md` first. It covers scope, stack, environment, what is done (v1), an
 - Keep the tool brokerage-neutral. No tier folder names or paths go in code; they belong in profiles and settings.
   The only exception is the seeded SFC profile in `src/lib/settings.ts`.
 - Do not write to the OMS repos.
+- Git is read only except one write: `checkout <existing local branch>`, user-confirmed, blocked when tracked changes exist, gated in
+  Settings > Git (blocked by default). Never fetch, commit, push or create branches. "behind" is the last fetched state.
 - Keep build logic in TypeScript (`src/lib/`). Rust stays minimal (plugin registration). The user does not know Rust.
+- Rust exception: four small secret-store commands (`set_secret`, `has_secret`, `get_secret`, `delete_secret`) in
+  `src-tauri/src/lib.rs`, using the `keyring` crate. No maintained Tauri 2 keyring plugin exists, and a secret must not live in JS or settings.
+- Rust exception 2: a thin MCP HTTP bridge in `src-tauri/src/mcp.rs` (`mcp_start`, `mcp_stop`, `mcp_reply`; crate `tiny_http`).
+  It only listens on 127.0.0.1, checks Host, Origin and the bearer token (credential store, `mcp-token`), and forwards the JSON-RPC body
+  to the webview as the `mcp-request` event. All MCP logic (protocol, tools, approval) stays in TypeScript (`src/lib/mcp/`).
+  Exception to the secrets rule: the MCP page reads `mcp-token` once to build the copyable registration command (masked on screen).
+- All git goes through the gate `runGitAction` in `src/lib/gitCommands.ts`; never spawn git elsewhere. Add every new git command
+  to its registry (it then shows in Settings > Git, where it can be blocked). Write actions are blocked by default;
+  `checkout` has a tightly scoped capability entry (`git-checkout`: `checkout <branch>` only).
 - Scope shell commands in Tauri capabilities to what is needed: `mvn.cmd`, `java`, read-only `git`, and `taskkill`.
-  fs write stays limited to `$APPDATA`.
+  fs write stays limited to `$APPDATA`. One exception: fs remove also allows `$HOME/.m2/repository/com/dfn/oms/**` for the Artifacts page (disk cleanup).
+  Capability globs cannot name the configured cleanup root, so `src/lib/artifacts.ts` validates every delete (a version folder `<artifact>/<version>` strictly inside the cleanup root) and deletes only under ~/.m2/repository/com/dfn/oms, user-confirmed.
 - Use pnpm, not npm or yarn.
+- `mcp/` is the read-only MCP server (own pnpm package `oms-forge-mcp`, build with `pnpm --filter oms-forge-mcp build`). It only reads files the app writes
+  in the app data folder (`summary.json`, `live.json`, `run.json`, `releases/`, `settings.json`); it never writes, never starts builds and never returns secrets.
+  The app writes `summary.json` from `src/lib/summary.ts` (via `RunRecorder`); keep both sides in step when the format changes.
 - Keep changes minimal and focused; no unrelated reformatting.
 
 ## Conventions
 
 - **Settings changes need a migration.** When you change the settings shape, extend `normalizeSettings` in
   `src/lib/settings.ts` so older stored `settings.json` files still load.
+- **Profiles are shared defaults plus per-workspace overrides.** `Settings.defaults` holds every profile-level field except identity;
+  a stored workspace (`ProfileRecord`) holds only name, the three tier paths/labels and `overrides`. Consumers never read
+  `settings.profiles` fields directly: they use `resolveProfile` / `getActiveProfile` / `profileByName` (the merged, legacy-shaped `Profile`).
+  New profile-level fields go into `ProfileDefaults` (with a migration in `normalizeSettings`) and into the Settings UI through `<Overridable path="...">`.
+- **Secrets go in the OS credential store** (Windows Credential Manager, via `src/lib/secrets.ts`), never in
+  `settings.json`, run folders or logs. The UI can only set, delete or test for a secret, never read it back. A secret is read
+  only inside the function that makes the request, and is never logged or put in an error message.
 - **Process output is raw bytes.** Spawn with `encoding: "raw"` and decode via `src/lib/decode.ts`
   (`toBytes` → `decodeBytes`/`LineDecoder`). Never let the plugin decode UTF-8 itself, because Maven emits cp1252.
   Only the exit code decides a tier's status.
@@ -34,6 +56,7 @@ Read `PLAN.md` first. It covers scope, stack, environment, what is done (v1), an
   - near-black flat panels, square corners
   - uppercase tracked titles (`.panel-title`) and labels (`.field-label`)
   - monochrome, with status colours as the only colour
+  - shell: one merged top bar (logo cell, workspace controls, window controls), icon sidebar with an active tile, hairline borders
   - reuse `components/status.tsx`, `PathText`, and `components/ui/*`
 - The user usually has `pnpm tauri dev` running. Don't start or kill it. Verify with `pnpm build`, and also run
   `cargo check` when Rust, capabilities or icons change.

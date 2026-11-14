@@ -1,7 +1,9 @@
-import type { BuildModeConfig, Settings, Threads } from "./settings";
+import type { BuildModeConfig, Settings, Threads, TierConfig } from "./settings";
 
 /** Id of the built-in free-form mode (args typed on the run screen). */
 export const CUSTOM_MODE = "custom";
+/** Id recorded for single-test runs (their arguments are given directly, not built from a mode). */
+export const TEST_MODE = "test";
 /** A configured mode id, or CUSTOM_MODE. */
 export type BuildMode = string;
 
@@ -26,6 +28,26 @@ export interface PerfArgs {
   skipModules?: string[];
   /** `-T n` (nothing when "off" or unset). */
   threads?: Threads;
+  /** Explicit modules: `-pl A,B`. Wins over skipModules (only one -pl is ever emitted). */
+  modules?: string[];
+  /** With modules: `am` also makes the upstream modules, `none` does not. */
+  make?: "am" | "none";
+}
+
+/** How a run narrows one tier: picked modules, or "Skip packaging". */
+export interface ScopeOptions {
+  skipPackaging?: boolean;
+  /** Modules picked on the run screen (empty or unset: the whole tier). */
+  modules?: string[];
+  /** Add -am for the picked modules. Default on. */
+  alsoMake?: boolean;
+}
+
+/** Performance arguments of one tier for a run. Picked modules replace skip packaging. */
+export function perfArgsFor(cfg: TierConfig, o: ScopeOptions = {}): PerfArgs {
+  const threads = cfg.threads;
+  if (o.modules?.length) return { modules: o.modules, make: o.alsoMake === false ? "none" : "am", threads };
+  return { skipModules: o.skipPackaging ? cfg.skipModules : [], threads };
 }
 
 /**
@@ -39,12 +61,18 @@ export function buildMavenArgs(cfg: MavenConfig, mode: BuildMode, tierExtraArgs:
   const modeArgs = splitArgs(modeCfg?.args ?? "");
   const goals = splitArgs(cfg.buildBase).filter((g) => modeCfg?.clean !== false || g !== "clean");
   const skip = (perf.skipModules ?? []).map((m) => m.trim()).filter(Boolean);
+  const mods = (perf.modules ?? []).map((m) => m.trim()).filter(Boolean);
+  const pl = mods.length
+    ? ["-pl", mods.join(","), ...(perf.make === "am" ? ["-am"] : [])]
+    : skip.length
+      ? ["-pl", skip.map((m) => `!${m}`).join(",")]
+      : [];
   return [
     "-B",
     ...goals,
     ...modeArgs,
     ...(cfg.offline ? ["-o"] : []),
-    ...(skip.length ? ["-pl", skip.map((m) => `!${m}`).join(",")] : []),
+    ...pl,
     ...(perf.threads && perf.threads !== "off" ? ["-T", perf.threads] : []),
     ...splitArgs(tierExtraArgs),
     ...(isCustom ? splitArgs(customArgs) : []),

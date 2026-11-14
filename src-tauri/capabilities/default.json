@@ -13,9 +13,20 @@
     "core:window:allow-destroy",
     "core:window:allow-start-dragging",
     "core:window:allow-is-maximized",
+    "core:window:allow-show",
+    "core:window:allow-unminimize",
+    "core:window:allow-set-focus",
     "dialog:allow-open",
     "notification:default",
     "store:default",
+    {
+      "identifier": "http:default",
+      "allow": [
+        {
+          "url": "https://*.atlassian.net/*"
+        }
+      ]
+    },
     {
       "identifier": "fs:allow-read-file",
       "allow": [
@@ -90,7 +101,7 @@
       ]
     },
     {
-      "identifier": "fs:allow-remove",
+      "identifier": "fs:allow-copy-file",
       "allow": [
         {
           "path": "$APPDATA"
@@ -100,6 +111,21 @@
         }
       ]
     },
+    {
+      "identifier": "fs:allow-remove",
+      "allow": [
+        {
+          "path": "$APPDATA"
+        },
+        {
+          "path": "$APPDATA/**"
+        },
+        {
+          "path": "$HOME/.m2/repository/com/dfn/oms/**"
+        }
+      ]
+    },
+    "shell:allow-open",
     "shell:allow-kill",
     "shell:allow-stdin-write",
     {
@@ -125,6 +151,15 @@
             },
             "/T",
             "/F"
+          ]
+        },
+        {
+          "name": "explorer-select",
+          "cmd": "explorer",
+          "args": [
+            {
+              "validator": "^/select,[A-Za-z]:\\\\[^\"<>|?*]+$"
+            }
           ]
         },
         {
@@ -188,6 +223,79 @@
             {
               "validator": "^(--show-current|-vv|--list)$"
             }
+          ]
+        },
+        {
+          "name": "git-checkout",
+          "cmd": "git",
+          "args": [
+            "checkout",
+            {
+              "validator": "^[A-Za-z0-9._][A-Za-z0-9._/-]*$"
+            }
+          ]
+        },
+        {
+          "name": "git-rev-parse-upstream",
+          "cmd": "git",
+          "args": [
+            "rev-parse",
+            "--abbrev-ref",
+            "@{u}"
+          ]
+        },
+        {
+          "name": "git-rev-list-up",
+          "cmd": "git",
+          "args": [
+            "rev-list",
+            "--left-right",
+            "--count",
+            "HEAD...@{u}"
+          ]
+        },
+        {
+          "name": "git-log-range",
+          "cmd": "git",
+          "args": [
+            "log",
+            "--no-merges",
+            "--format=%H%x1f%cI%x1f%s",
+            {
+              "validator": "^[0-9a-f]{7,40}[.]{2}([0-9a-f]{7,40}|HEAD)$"
+            }
+          ]
+        },
+        {
+          "name": "git-diff-names",
+          "cmd": "git",
+          "args": [
+            "diff",
+            "--name-only",
+            {
+              "validator": "^[0-9a-f]{7,40}$"
+            },
+            "HEAD"
+          ]
+        },
+        {
+          "name": "git-log-recent",
+          "cmd": "git",
+          "args": [
+            "log",
+            "-50",
+            "--format=%H%x1f%cI%x1f%s"
+          ]
+        },
+        {
+          "name": "git-log-grep",
+          "cmd": "git",
+          "args": [
+            "log",
+            "--grep=^REL",
+            "--format=%H%x1f%cI%x1f%s",
+            "-n",
+            "20"
           ]
         }
       ]

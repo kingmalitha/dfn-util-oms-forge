@@ -1,14 +1,24 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ArrowLeft, ChevronRight, Coffee, FolderOpen, History as HistoryIcon, RefreshCw, Settings as SettingsIcon, Square } from "lucide-react";
+import { AlertCircle, ArrowRight, Blocks, Bot, ChevronRight, Coffee, Copy, FlaskConical, FolderOpen, Hammer, HardDrive, History, Layers, Maximize2, Play, RefreshCw, RotateCcw, Rocket, ScrollText, Search, Settings, Square } from "lucide-react";
 import { TitleBar } from "@/components/TitleBar";
 import { TierCard } from "@/components/TierCard";
 import { RunControls } from "@/components/RunControls";
+import { SmartBuildPanel } from "@/components/SmartBuildPanel";
 import { LogViewer } from "@/components/LogViewer";
-import { TestDigest } from "@/components/TestDigest";
+import { TestsPage } from "@/components/TestsPage";
+import { Sidebar, type Page } from "@/components/Sidebar";
 import { SettingsPage } from "@/components/SettingsPage";
+import { SETTINGS_GROUPS } from "@/components/settings/registry";
 import { HistoryPage } from "@/components/HistoryPage";
+import { ReleasePage } from "@/components/ReleasePage";
+import { NotesPage } from "@/components/NotesPage";
+import { ArtifactsPage } from "@/components/ArtifactsPage";
+import { IntegrationsPage } from "@/components/IntegrationsPage";
+import { McpApprovalDialog } from "@/components/McpApprovalDialog";
 import { VersionDialog } from "@/components/VersionDialog";
+import { WorkspaceWizard } from "@/components/WorkspaceWizard";
+import { CommandPalette, type PaletteCommand } from "@/components/CommandPalette";
 import { CopyButton } from "@/components/PathText";
 import { StatusBadge } from "@/components/status";
 import { Badge } from "@/components/ui/badge";
@@ -16,35 +26,92 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useBuild } from "@/lib/useBuild";
+import { useBuild, type StartOptions } from "@/lib/useBuild";
+import { useRelease } from "@/lib/useRelease";
+import { useMcpServer } from "@/lib/mcp/useMcpServer";
+import type { ToolHost } from "@/lib/mcp/tools";
+import { testArgs, type TestTarget } from "@/lib/reports";
 import { lastTierDuration, listRuns, type RunRecord } from "@/lib/history";
 import { selectedTiers, type TierSelection } from "@/lib/runner";
 import { reportHasProblems } from "@/lib/versionCheck";
 import { getActiveProfile, tierLabel, tierPath, tierRole, type TierKey } from "@/lib/settings";
-import { CUSTOM_MODE, buildMavenArgs, formatCommand, modeArgsText, splitArgs, type BuildMode } from "@/lib/maven";
+import { CUSTOM_MODE, TEST_MODE, buildMavenArgs, formatCommand, modeArgsText, perfArgsFor, splitArgs, type BuildMode } from "@/lib/maven";
+import { hideSplash, showSplashError } from "@/lib/splash";
+import { dispatchLogAction, focusById } from "@/lib/uiBus";
 import { cn } from "@/lib/utils";
+
+const ADD_WORKSPACE = "__add_workspace__";
 
 function App() {
   const b = useBuild();
+  const [wizard, setWizard] = useState(false);
+  const rel = useRelease(b);
+  // A palette request for the Release page ("Start release", "Resume release").
+  const [releaseIntent, setReleaseIntent] = useState<{ kind: "start" | "resume"; n: number } | undefined>();
   const [mode, setMode] = useState<BuildMode>("");
   const [customArgs, setCustomArgs] = useState("");
   const [selection, setSelection] = useState<TierSelection>({ kind: "all" });
   const [skipPackaging, setSkipPackaging] = useState(false);
+  // Per run, not saved: modules picked per tier (-pl), with -am on by default.
+  const [moduleSel, setModuleSel] = useState<Partial<Record<TierKey, string[]>>>({});
+  const [alsoMake, setAlsoMake] = useState(true);
+  // The run waiting behind the pre-run popup ("Run anyway").
+  const [pendingStart, setPendingStart] = useState<StartOptions | null>(null);
   const [pastRuns, setPastRuns] = useState<RunRecord[]>([]);
-  const [page, setPage] = useState<"dashboard" | "settings" | "history">("dashboard");
+  const [page, setPage] = useState<Page>("build");
+  // A request to open one integration's detail (palette "Go to MCP"); cleared by any other navigation.
+  const [integrationRequest, setIntegrationRequest] = useState<{ id: string; n: number } | undefined>();
+  const navigate = useCallback((p: Page, detail?: string) => {
+    setIntegrationRequest(p === "integrations" && detail ? (r) => ({ id: detail, n: (r?.n ?? 0) + 1 }) : undefined);
+    setPage(p);
+  }, []);
   const [now, setNow] = useState(Date.now());
   const [dialog, setDialog] = useState<"prerun" | "details" | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [confirmStop, setConfirmStop] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<{ tab: string; section?: string; n: number } | undefined>();
   // A "Rerun same" waiting for the dashboard state (profile, mode, selection) to apply.
-  const [pendingRerun, setPendingRerun] = useState<{ profileId: string; mode: BuildMode; selection: TierSelection } | null>(null);
-  const attemptRunRef = useRef<(sel: TierSelection) => Promise<void>>(async () => {});
+  const [pendingRerun, setPendingRerun] = useState<{ profileId: string; mode: BuildMode; selection: TierSelection; extra: Partial<StartOptions> } | null>(null);
+  const attemptRunRef = useRef<(sel: TierSelection, extra?: Partial<StartOptions>) => Promise<void>>(async () => {});
   const { check, running } = b;
   const selKey = JSON.stringify(selection);
   const runningRef = useRef(running);
   runningRef.current = running;
+  // What the MCP tools use of the app (refreshed every render); a build Claude requested runs through the same path as the Run button.
+  const mcpHost = useRef<ToolHost | null>(null);
+  mcpHost.current = {
+    settings: () => b.settings!,
+    busy: () => runningRef.current,
+    status: () => ({ running: b.running, runDir: b.runDir, tiers: b.tiers }),
+    cancel: () => b.cancel(),
+    startBuild: async (o) => {
+      if (runningRef.current) return { kind: "busy" };
+      const r = await check(o.selection);
+      if (r && reportHasProblems(r)) {
+        const text = r.issues
+          .filter((i) => i.severity === "error")
+          .map((i) => `${i.link}: ${i.title}${i.expected ? ` (expected ${i.expected}, found ${i.found ?? "none"})` : ""}`)
+          .join("; ");
+        return { kind: "blocked", message: text };
+      }
+      setPage("build");
+      setMode(o.mode);
+      setSelection(o.selection);
+      setModuleSel(o.modules ?? {});
+      const out = await b.exclusive(() => b.runOne(o));
+      if (out === undefined) return { kind: "busy" };
+      if (out === null) return { kind: "error", message: "the run could not start (see the Build page)" };
+      return { kind: "done", runDir: out.dir };
+    },
+  };
+  useMcpServer(b.settings?.mcp.enabled ?? false, b.settings?.mcp.port ?? 47821, mcpHost);
   useEffect(() => {
-    if (!running) setConfirmClose(false);
+    if (!running) {
+      setConfirmClose(false);
+      setConfirmStop(false);
+    }
   }, [running]);
 
   // Block every close path (title bar X, Alt+F4, taskbar) while a build runs; ask first.
@@ -76,16 +143,16 @@ function App() {
   // Start a pending rerun once the dashboard shows the run's profile, mode and selection.
   const activeProfileId = b.settings?.activeProfileId;
   useEffect(() => {
-    if (!pendingRerun || running || page !== "dashboard") return;
+    if (!pendingRerun || running || page !== "build") return;
     if (activeProfileId !== pendingRerun.profileId || mode !== pendingRerun.mode || selKey !== JSON.stringify(pendingRerun.selection)) return;
     setPendingRerun(null);
-    void attemptRunRef.current(pendingRerun.selection);
+    void attemptRunRef.current(pendingRerun.selection, pendingRerun.extra);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingRerun, running, page, activeProfileId, mode, selKey]);
 
   // Saved runs feed the "last time" text on the tier cards; reload after each run and when returning to the dashboard.
   useEffect(() => {
-    if (running || page !== "dashboard") return;
+    if (running || page !== "build") return;
     listRuns("", 50).then(setPastRuns, () => setPastRuns([]));
   }, [running, page]);
 
@@ -100,11 +167,19 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [check, running, selKey]);
 
+  // Settings loaded: fade the splash. Settings failed: show the error on the splash.
+  const settingsLoaded = !!b.settings;
+  const loadError = !b.settings ? b.error : "";
+  useEffect(() => {
+    if (settingsLoaded) hideSplash();
+    else if (loadError) showSplashError(loadError);
+  }, [settingsLoaded, loadError]);
+
   if (!b.settings) {
     return (
       <>
         <TitleBar />
-        <main className="text-muted-foreground p-6 text-sm">{b.error || "Loading settings..."}</main>
+        <main className="text-muted-foreground p-6 text-sm">{b.error}</main>
       </>
     );
   }
@@ -113,44 +188,85 @@ function App() {
   // Fall back to the first configured mode if the selection no longer exists.
   const activeMode = mode === CUSTOM_MODE || modes.some((m) => m.id === mode) ? mode : (modes[0]?.id ?? CUSTOM_MODE);
   const previewArgs = (k: TierKey) =>
-    buildMavenArgs(b.settings!, activeMode, profile.tiers[k].extraArgs, customArgs, {
-      skipModules: skipPackaging ? profile.tiers[k].skipModules : [],
-      threads: profile.tiers[k].threads,
-    });
+    buildMavenArgs(
+      b.settings!,
+      activeMode,
+      profile.tiers[k].extraArgs,
+      customArgs,
+      perfArgsFor(profile.tiers[k], { skipPackaging, modules: moduleSel[k], alsoMake }),
+    );
   const previews = Object.fromEntries(b.tierKeys.map((k) => [k, formatCommand(previewArgs(k))])) as Record<TierKey, string>;
   const lastMs = Object.fromEntries(b.tierKeys.map((k) => [k, lastTierDuration(pastRuns, profile.name, k, previews[k])])) as Record<TierKey, number | undefined>;
   const ranMode = b.ranOptions?.mode ?? activeMode;
-  const rerunModeArgs = ranMode === CUSTOM_MODE ? splitArgs(b.ranOptions?.customArgs ?? "").join(" ") : modeArgsText(b.settings, ranMode);
+  const rerunModeArgs = ranMode === CUSTOM_MODE || ranMode === TEST_MODE ? splitArgs(b.ranOptions?.customArgs ?? "").join(" ") : modeArgsText(b.settings, ranMode);
   // Labels and paths come from profile data, never hard-coded.
   const tierLabels = Object.fromEntries(b.tierKeys.map((k) => [k, tierLabel(profile, k)])) as Record<TierKey, string>;
   const tierPaths = Object.fromEntries(b.tierKeys.map((k) => [k, tierPath(profile, k)])) as Record<TierKey, string>;
   const selected = selectedTiers(selection);
   const noFolders = b.tierKeys.every((k) => !tierPaths[k]);
-  const inSettings = page === "settings";
-  const inHistory = page === "history";
+  const failedTestCount = b.tierKeys.reduce((n, k) => n + (b.tiers[k]?.digest?.failed.length ?? 0), 0);
+  const vmCrashed = b.tierKeys.some((k) => b.tiers[k]?.crashed);
+  const testFailures = failedTestCount > 0 || vmCrashed;
+  const tierExtraArgs = Object.fromEntries(b.tierKeys.map((k) => [k, profile.tiers[k].extraArgs])) as Record<TierKey, string>;
 
+  // The run screen's current setup as start options (modules only for the tiers in the selection).
+  const baseOptions = (sel: TierSelection): StartOptions => ({
+    mode: activeMode,
+    customArgs,
+    selection: sel,
+    skipPackaging,
+    modules: Object.fromEntries(selectedTiers(sel).map((k) => [k, moduleSel[k] ?? []])),
+    alsoMake,
+  });
   // Pre-run check: refresh, and stop at the dialog when anything was found.
-  const attemptRun = async (sel: TierSelection) => {
-    const r = await check(sel);
+  const attemptStart = async (o: StartOptions) => {
+    const r = await check(o.selection);
     if (r && reportHasProblems(r)) {
+      setPendingStart(o);
       setDialog("prerun");
       return;
     }
-    void b.start({ mode: activeMode, customArgs, selection: sel, skipPackaging });
+    void b.start(o);
   };
+  const attemptRun = (sel: TierSelection, extra: Partial<StartOptions> = {}) => attemptStart({ ...baseOptions(sel), ...extra });
   attemptRunRef.current = attemptRun;
+  // Single test: tier, module and test id; IT tests use the IT mode's profile args.
+  const runTest = (tier: TierKey, t: TestTarget) => {
+    const itArgs = modes.find((m) => /-P\S*(integration|\bit\b)/i.test(m.args))?.args ?? "";
+    const modeArgs = t.source === "failsafe" ? itArgs : "";
+    void attemptStart({
+      mode: TEST_MODE,
+      customArgs: modeArgs,
+      selection: { kind: "single", tier },
+      argsOverride: { [tier]: testArgs(t, modeArgs, b.settings!.offline, profile.tiers[tier].extraArgs) },
+    });
+  };
+
   // History "Rerun same": restore the run's setup on the dashboard; the effect above then starts it.
   const rerun = (run: RunRecord): string | null => {
     const p = b.settings!.profiles.find((x) => x.name === run.profile);
     if (!p) return `Profile "${run.profile}" no longer exists.`;
-    if (run.mode !== CUSTOM_MODE && !modes.some((m) => m.id === run.mode)) return `Build mode "${run.mode}" no longer exists.`;
+    const isTest = run.mode === TEST_MODE;
+    if (!isTest && run.mode !== CUSTOM_MODE && !modes.some((m) => m.id === run.mode)) return `Build mode "${run.mode}" no longer exists.`;
     void b.updateSettings({ activeProfileId: p.id });
-    setMode(run.mode);
-    setCustomArgs(run.customArgs ?? "");
+    if (!isTest) {
+      setMode(run.mode);
+      setCustomArgs(run.customArgs ?? "");
+    }
     setSelection(run.selection);
     setSkipPackaging(run.skipPackaging ?? false);
-    setPendingRerun({ profileId: p.id, mode: run.mode, selection: run.selection });
-    setPage("dashboard");
+    setModuleSel(run.modules ?? {});
+    setAlsoMake(run.alsoMake ?? true);
+    setPendingRerun({
+      profileId: p.id,
+      mode: isTest ? mode : run.mode,
+      selection: run.selection,
+      extra: {
+        argsOverride: run.argsOverride,
+        ...(isTest ? { mode: TEST_MODE, customArgs: run.customArgs ?? "" } : {}),
+      },
+    });
+    setPage("build");
     return null;
   };
   const runFrom = (tier: TierKey) => {
@@ -165,12 +281,172 @@ function App() {
     if (r) setDialog("details");
   };
 
+  // Command palette entries. Run commands are hidden while a run is going; Stop shows only then.
+  // Every run goes through attemptStart, so the pre-run version gate still applies.
+  const hasLog = page === "build" || page === "tests";
+  const palette: PaletteCommand[] = [
+    { id: "nav-build", group: "Navigation", label: "Go to Build", icon: Hammer, shortcut: "Ctrl+1", run: () => setPage("build") },
+    { id: "nav-tests", group: "Navigation", label: "Go to Tests", icon: FlaskConical, shortcut: "Ctrl+2", run: () => setPage("tests") },
+    { id: "nav-history", group: "Navigation", label: "Go to History", icon: History, shortcut: "Ctrl+3", run: () => setPage("history") },
+    { id: "nav-release", group: "Navigation", label: "Go to Release", icon: Rocket, shortcut: "Ctrl+4", run: () => setPage("release") },
+    { id: "nav-notes", group: "Navigation", label: "Go to Release notes", icon: ScrollText, shortcut: "Ctrl+5", keywords: ["note", "word", "jira", "changelog"], run: () => setPage("notes") },
+    { id: "nav-artifacts", group: "Navigation", label: "Go to Artifacts", icon: HardDrive, shortcut: "Ctrl+6", keywords: ["disk", "cleanup", "snapshot", "m2", "clean"], run: () => setPage("artifacts") },
+    { id: "nav-integrations", group: "Navigation", label: "Go to Apps", icon: Blocks, shortcut: "Ctrl+7", keywords: ["integrations", "jira", "winscp", "email", "token"], run: () => setPage("integrations") },
+    { id: "nav-mcp", group: "Navigation", label: "Go to MCP", icon: Bot, keywords: ["claude", "server", "agent", "integration"], run: () => navigate("integrations", "mcp") },
+    { id: "nav-settings", group: "Navigation", label: "Go to Settings", icon: Settings, shortcut: "Ctrl+8", run: () => setPage("settings") },
+  ];
+  if (!running) {
+    const allTiers: TierSelection = { kind: "all" };
+    for (const m of modes) {
+      palette.push({
+        id: `run-${m.id}`,
+        group: "Run",
+        label: `Run ${m.name || "(unnamed)"} on all tiers`,
+        icon: Play,
+        run: () => {
+          setPage("build");
+          setMode(m.id);
+          setSelection(allTiers);
+          void attemptStart({ ...baseOptions(allTiers), mode: m.id });
+        },
+      });
+    }
+    palette.push({
+      id: "run-custom",
+      group: "Run",
+      label: "Run Custom (focus the arguments field)",
+      icon: Play,
+      keywords: ["args", "arguments"],
+      run: () => {
+        setPage("build");
+        setMode(CUSTOM_MODE);
+        focusById("custom-args");
+      },
+    });
+    for (const k of b.tierKeys.slice(1)) {
+      palette.push({
+        id: `from-${k}`,
+        group: "Run",
+        label: `Run from ${tierRole(k)}`,
+        icon: ArrowRight,
+        run: () => {
+          setPage("build");
+          runFrom(k);
+        },
+      });
+    }
+    for (const k of b.tierKeys) {
+      palette.push({
+        id: `only-${k}`,
+        group: "Run",
+        label: `Run only ${tierRole(k)} with the current mode`,
+        icon: Play,
+        run: () => {
+          const sel: TierSelection = { kind: "single", tier: k };
+          setPage("build");
+          setSelection(sel);
+          void attemptRun(sel);
+        },
+      });
+    }
+    if (b.ranOptions) {
+      palette.push({
+        id: "rerun-last",
+        group: "Run",
+        label: "Rerun last",
+        icon: RotateCcw,
+        run: () => {
+          setPage(b.ranOptions!.mode === TEST_MODE ? "tests" : "build");
+          void attemptStart(b.ranOptions!);
+        },
+      });
+    }
+  } else {
+    palette.push({ id: "stop", group: "Run", label: "Stop build", icon: Square, run: () => setConfirmStop(true) });
+  }
+  if (!running) {
+    palette.push({
+      id: "release-start",
+      group: "Release",
+      label: "New release",
+      icon: Rocket,
+      keywords: ["ear", "evidence", "package"],
+      run: () => {
+        setReleaseIntent((r) => ({ kind: "start", n: (r?.n ?? 0) + 1 }));
+        setPage("release");
+      },
+    });
+    if (rel.resumable) {
+      palette.push({
+        id: "release-resume",
+        group: "Release",
+        label: `Resume release ${rel.resumable.label}`,
+        icon: RotateCcw,
+        run: () => {
+          setReleaseIntent((r) => ({ kind: "resume", n: (r?.n ?? 0) + 1 }));
+          setPage("release");
+        },
+      });
+    }
+  }
+  if (!running && !b.checking && !noFolders) {
+    palette.push({ id: "git-check", group: "Git and versions", label: "GIT check", icon: RefreshCw, keywords: ["version", "status"], run: () => void gitCheck() });
+  }
+  if (!running) {
+    for (const p of b.settings.profiles.filter((x) => x.id !== profile.id)) {
+      palette.push({
+        id: `profile-${p.id}`,
+        group: "Workspace",
+        label: `Switch to ${p.name || "(unnamed)"}`,
+        icon: Layers,
+        keywords: ["profile"],
+        run: () => {
+          setModuleSel({});
+          void b.updateSettings({ activeProfileId: p.id });
+        },
+      });
+    }
+    palette.push({
+      id: "run-test",
+      group: "Tests",
+      label: "Run test...",
+      icon: FlaskConical,
+      keywords: ["class", "method"],
+      run: () => {
+        setPage("tests");
+        focusById("test-class");
+      },
+    });
+  }
+  if (hasLog) {
+    palette.push(
+      { id: "log-max", group: "Log", label: "Toggle maximize log", icon: Maximize2, run: () => dispatchLogAction("toggle-maximize") },
+      { id: "log-error", group: "Log", label: "Jump to first error", icon: AlertCircle, run: () => dispatchLogAction("first-error") },
+      { id: "log-find", group: "Log", label: "Find in log", icon: Search, run: () => dispatchLogAction("focus-search") },
+    );
+  }
+  if (b.runDir) {
+    palette.push({ id: "copy-run-dir", group: "Misc", label: "Copy last run folder path", icon: Copy, run: () => void navigator.clipboard.writeText(b.runDir) });
+  }
+  for (const g of SETTINGS_GROUPS) {
+    const open = (section?: string) => () => {
+      setSettingsTab((s) => ({ tab: g.id, section, n: (s?.n ?? 0) + 1 }));
+      setPage("settings");
+    };
+    palette.push({ id: `settings-${g.id}`, group: "Settings", label: g.label, icon: Settings, keywords: ["settings"], run: open() });
+    if (g.sections.length > 1) {
+      for (const s of g.sections) {
+        palette.push({ id: `settings-${g.id}-${s.id}`, group: "Settings", label: `${g.label} › ${s.label}`, icon: Settings, keywords: ["settings"], run: open(s.id) });
+      }
+    }
+  }
+
   const javaBadge = b.java?.error ? (
     <Badge variant="danger" title={b.java.error} className="font-mono">
       <Coffee /> {b.jdk?.name ?? "No JDK"}: check failed
     </Badge>
   ) : (
-    <Badge variant="neutral" title="JDK used by this profile (details in Settings)" className="font-mono">
+    <Badge variant="neutral" title="JDK used by this profile (details in Settings)" className="text-muted-foreground border-[#262626] bg-transparent font-mono">
       <Coffee /> {b.jdk?.name ?? "No JDK"} {b.java ? b.java.version : "checking..."}
     </Badge>
   );
@@ -178,18 +454,26 @@ function App() {
   return (
     <TooltipProvider>
       <div className="flex h-screen flex-col">
-      <TitleBar />
-      <main className="mx-auto flex min-h-0 w-full max-w-[1500px] flex-1 flex-col gap-4 p-6">
-        <header className="flex items-center gap-3">
-          <span id="workspace-label" className="field-label">
+      <TitleBar>
+          <span data-tauri-drag-region id="workspace-label" className="field-label">
             Workspace
           </span>
           <Select
             value={profile.id}
-            onValueChange={(v) => void b.updateSettings({ activeProfileId: v })}
-            disabled={b.running || inSettings || inHistory}
+            onValueChange={(v) => {
+              if (v === ADD_WORKSPACE) {
+                setWizard(true);
+                return;
+              }
+              setModuleSel({});
+              void b.updateSettings({ activeProfileId: v });
+            }}
+            disabled={b.running}
           >
-            <SelectTrigger aria-label="Active profile" className="h-8 min-w-36 text-xs font-semibold tracking-wider uppercase">
+            <SelectTrigger
+              aria-label="Active profile"
+              className="text-muted-foreground h-8 min-w-36 border border-[#262626] bg-[#111] px-3 py-0 text-xs font-semibold tracking-wider uppercase"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -198,33 +482,75 @@ function App() {
                   {p.name || "(unnamed)"}
                 </SelectItem>
               ))}
+              <SelectItem value={ADD_WORKSPACE}>Add workspace...</SelectItem>
             </SelectContent>
           </Select>
-          <div className="ml-auto flex items-center gap-2">
-            <Button size="sm" variant="outline" disabled={b.running || b.checking || noFolders || inSettings || inHistory} onClick={() => void gitCheck()}>
-              <RefreshCw className={cn(b.checking && "animate-spin")} /> GIT
-            </Button>
+          <div data-tauri-drag-region className="h-full flex-1" />
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            aria-label="Search or run (Ctrl+K)"
+            className="focus-visible:ring-ring/50 flex h-8 w-64 min-w-0 shrink items-center gap-2 border border-[#262626] bg-[#111] px-3 text-xs text-[#737373] outline-none transition-colors hover:border-[#333] hover:text-[#a3a3a3] focus-visible:ring-2 max-lg:hidden"
+          >
+            <Search className="size-3.5 shrink-0" />
+            <span className="flex-1 truncate text-left">Search or run...</span>
+            <span className="font-mono text-[10px] tracking-wider">Ctrl K</span>
+          </button>
+          <div data-tauri-drag-region className="h-full flex-1" />
+          <div className="flex items-center gap-2">
             {javaBadge}
-            <Button size="sm" variant={inHistory ? "secondary" : "ghost"} disabled={b.running} onClick={() => setPage(inHistory ? "dashboard" : "history")}>
-              {inHistory ? <ArrowLeft /> : <HistoryIcon />}
-              {inHistory ? "Back to builds" : "History"}
-            </Button>
-            <Button
-              size="sm"
-              variant={inSettings ? "secondary" : "ghost"}
-              disabled={b.running}
-              onClick={() => setPage(inSettings ? "dashboard" : "settings")}
-            >
-              {inSettings ? <ArrowLeft /> : <SettingsIcon />}
-              {inSettings ? "Back to builds" : "Settings"}
-            </Button>
           </div>
-        </header>
+      </TitleBar>
+      <div className="flex min-h-0 flex-1">
+      <Sidebar page={page} onPage={navigate} running={b.running} testFailures={testFailures} releasing={rel.live} />
+      {/* `relative`: the maximized log fills this area (right of the sidebar, below the top bar). */}
+      <div className="relative flex min-w-0 flex-1 flex-col">
 
-        {inSettings ? (
-          <SettingsPage key={JSON.stringify(b.settings)} settings={b.settings} onSave={b.updateSettings} />
-        ) : inHistory ? (
-          <HistoryPage settings={b.settings} liveDir={running ? b.runDir : ""} onRerun={rerun} />
+        <main className="min-h-0 flex-1 overflow-y-auto">
+        <div className={cn("mx-auto flex w-full max-w-[1500px] flex-col gap-4 p-6", page === "history" || page === "settings" ? "h-full" : "min-h-full")}>
+        {page === "settings" ? (
+          <SettingsPage key={JSON.stringify(b.settings)} settings={b.settings} onSave={b.updateSettings} tabRequest={settingsTab} />
+        ) : page === "history" ? (
+          <HistoryPage settings={b.settings} liveDir={running ? b.runDir : ""} liveRelease={rel.live ? (rel.record?.id ?? "") : ""} onRerun={rerun} busy={b.running} />
+        ) : page === "release" ? (
+          <ReleasePage
+            settings={b.settings}
+            rel={rel}
+            running={b.running}
+            store={b.store}
+            tierKeys={b.tierKeys}
+            tierLabels={tierLabels}
+            onEdit={() => {
+              setSettingsTab((s) => ({ tab: "release", n: (s?.n ?? 0) + 1 }));
+              setPage("settings");
+            }}
+            onGitSettings={() => {
+              setSettingsTab((s) => ({ tab: "git", n: (s?.n ?? 0) + 1 }));
+              setPage("settings");
+            }}
+            onStop={() => setConfirmStop(true)}
+            onSaveSettings={b.updateSettings}
+            intent={releaseIntent}
+          />
+        ) : page === "artifacts" ? (
+          <ArtifactsPage settings={b.settings} busy={b.running || rel.live} onSave={b.updateSettings} />
+        ) : page === "integrations" ? (
+          <IntegrationsPage settings={b.settings} onSave={b.updateSettings} detailRequest={integrationRequest} />
+        ) : page === "notes" ? (
+          <NotesPage settings={b.settings} records={rel.records} onSaveSettings={b.updateSettings} />
+        ) : page === "tests" ? (
+          <TestsPage
+            store={b.store}
+            tiers={b.tiers}
+            tierKeys={b.tierKeys}
+            tierLabels={tierLabels}
+            tierPaths={tierPaths}
+            modeArgs={rerunModeArgs}
+            offline={b.settings.offline}
+            tierExtraArgs={tierExtraArgs}
+            onRunTest={runTest}
+            busy={b.running}
+          />
         ) : (
           <>
             {noFolders && (
@@ -274,6 +600,15 @@ function App() {
               })}
             </div>
 
+            <SmartBuildPanel
+              profile={profile}
+              running={b.running}
+              onApply={(sel, mods) => {
+                setSelection(sel);
+                setModuleSel(mods);
+              }}
+            />
+
             <RunControls
               tierKeys={b.tierKeys}
               tierLabels={tierLabels}
@@ -291,6 +626,11 @@ function App() {
               skipPackaging={skipPackaging}
               onSkipPackaging={setSkipPackaging}
               skipModules={Object.fromEntries(b.tierKeys.map((k) => [k, profile.tiers[k].skipModules])) as Record<TierKey, string[]>}
+              tierPaths={tierPaths}
+              moduleSel={moduleSel}
+              onModules={(k, v) => setModuleSel((s) => ({ ...s, [k]: v }))}
+              alsoMake={alsoMake}
+              onAlsoMake={setAlsoMake}
               running={b.running}
               runningTier={b.tierKeys.find((k) => b.tiers[k]?.status === "running")}
               onStart={() => void attemptRun(selection)}
@@ -317,22 +657,41 @@ function App() {
               </div>
             )}
 
-            <TestDigest tiers={b.tiers} tierKeys={b.tierKeys} tierLabels={tierLabels} tierPaths={tierPaths} modeArgs={rerunModeArgs} offline={b.settings.offline} />
+            {testFailures && (
+              <button
+                type="button"
+                onClick={() => setPage("tests")}
+                className="text-danger flex items-center gap-2 self-start text-xs outline-none hover:underline focus-visible:underline"
+              >
+                <span>{failedTestCount > 0 ? `${failedTestCount} failed test${failedTestCount === 1 ? "" : "s"}` : "Forked VM crash"}</span>
+                <span className="text-muted-foreground">·</span>
+                <span className="flex items-center gap-1">
+                  View in Tests <ArrowRight className="size-3.5" />
+                </span>
+              </button>
+            )}
 
-            <LogViewer store={b.store} tierKeys={b.tierKeys} tierLabels={tierLabels} />
+            <div className="flex min-h-72 flex-1 flex-col">
+              <LogViewer store={b.store} tierKeys={b.tierKeys} tierLabels={tierLabels} />
+            </div>
           </>
         )}
         <VersionDialog
           open={dialog !== null}
           mode={dialog ?? "details"}
           report={b.report}
-          onCancel={() => setDialog(null)}
+          onCancel={() => {
+            setDialog(null);
+            setPendingStart(null);
+          }}
           onRunAnyway={() => {
             setDialog(null);
-            void b.start({ mode: activeMode, customArgs, selection, skipPackaging });
+            void b.start(pendingStart ?? baseOptions(selection));
+            setPendingStart(null);
           }}
           onRunFrom={runFrom}
         />
+        <McpApprovalDialog />
         <Dialog open={confirmClose && b.running} onOpenChange={(o) => !closing && setConfirmClose(o)}>
           <DialogContent className="max-w-md" showClose={false}>
             <DialogHeader>
@@ -356,7 +715,65 @@ function App() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
-      </main>
+        <Dialog open={confirmStop && b.running} onOpenChange={setConfirmStop}>
+          <DialogContent className="max-w-md" showClose={false}>
+            <DialogHeader>
+              <DialogTitle>Stop the build?</DialogTitle>
+              <DialogDescription>
+                This kills the Maven process tree
+                {(() => {
+                  const t = b.tierKeys.find((k) => b.tiers[k]?.status === "running");
+                  return t ? ` for ${tierRole(t)}` : "";
+                })()}
+                . Remaining tiers will be skipped{rel.live ? ", and the release is stopped (it can be resumed later)" : ""}.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setConfirmStop(false)}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => {
+                  setConfirmStop(false);
+                  void b.cancel();
+                }}
+              >
+                <Square className="fill-current" /> Stop build
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+        </div>
+        </main>
+      </div>
+      </div>
+      <WorkspaceWizard
+        open={wizard}
+        onOpenChange={setWizard}
+        settings={b.settings}
+        onCreate={(rec) => {
+          setModuleSel({});
+          void b.updateSettings({ profiles: [...b.settings!.profiles, rec], activeProfileId: rec.id });
+        }}
+      />
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        commands={palette}
+        tests={
+          running
+            ? null
+            : {
+                key: `${profile.id}|${b.tierKeys.map((k) => tierPaths[k]).join("|")}`,
+                tiers: b.tierKeys.map((k) => ({ tier: k, role: tierRole(k), path: tierPaths[k] })),
+                onRun: (tier, t) => {
+                  setPage("tests");
+                  runTest(tier, t);
+                },
+              }
+        }
+      />
       </div>
     </TooltipProvider>
   );

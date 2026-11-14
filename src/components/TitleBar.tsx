@@ -1,12 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Copy, Minus, Square, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const btn = "flex h-full w-[46px] items-center justify-center text-foreground/80 transition-colors outline-none [&_svg]:size-3.5";
+const btn = "flex h-full w-[46px] items-center justify-center text-muted-foreground transition-colors outline-none hover:text-foreground [&_svg]:size-3.5";
 
-/** Slim custom title bar (the native one is off). The bar and its plain children are the drag region. */
-export function TitleBar() {
+/**
+ * Merged top bar (the native title bar is off): logo cell, page controls (children), window controls.
+ * The bar and its plain parts are the drag region; interactive controls are not.
+ */
+export function TitleBar({ children }: { children?: ReactNode }) {
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
@@ -19,14 +22,14 @@ export function TitleBar() {
 
   const win = getCurrentWindow();
   return (
-    <div data-tauri-drag-region className="bg-log flex h-8 shrink-0 items-center justify-between border-b select-none">
-      <div data-tauri-drag-region className="pointer-events-none flex items-center gap-2 pl-3">
-        <img data-tauri-drag-region src="/oms-forge-logo.svg" alt="" className="size-4 bg-[#e5e5e5] object-contain p-px" />
-        <span data-tauri-drag-region className="text-[11px] font-semibold tracking-[0.18em] uppercase">
-          OMS Forge
-        </span>
+    <div data-tauri-drag-region className="bg-log flex h-16 shrink-0 items-stretch border-b border-[#1f1f1f] select-none">
+      <div data-tauri-drag-region className="pointer-events-none flex w-20 shrink-0 items-center justify-center border-r border-[#1f1f1f]">
+        <img data-tauri-drag-region src="/oms-forge-logo-dark.svg" alt="OMS Forge" title="OMS Forge" className="size-9 object-contain" />
       </div>
-      <div className="flex h-full">
+      <div data-tauri-drag-region className="flex min-w-0 flex-1 items-center gap-3 px-6">
+        {children}
+      </div>
+      <div className="flex h-8 shrink-0 self-start">
         <button type="button" aria-label="Minimize" title="Minimize" className={cn(btn, "hover:bg-white/10")} onClick={() => void win.minimize()}>
           <Minus />
         </button>

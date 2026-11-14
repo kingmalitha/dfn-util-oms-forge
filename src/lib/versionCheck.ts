@@ -42,21 +42,10 @@ async function mtimeOf(path: string): Promise<number | undefined> {
   }
 }
 
-/** Git info for every tier, plus the version checks for the tiers in `selection`. */
-export async function runChecks(settings: Settings, selection: TierSelection): Promise<CheckReport> {
+/** Root POMs of the active profile's tiers (properties flow from the lower tier up), whether or not the version check is on. */
+export async function readTierPoms(settings: Settings) {
   const profile = getActiveProfile(settings);
-  const inRun = selectedTiers(selection);
-  const gitEntries = await Promise.all(
-    TIER_KEYS.map(async (k) => {
-      const base = profile.tiers[k].baseBranch.trim() || profile.baseBranch;
-      return [k, await readGitInfo(tierPath(profile, k), base)] as const;
-    }),
-  );
-  const git = Object.fromEntries(gitEntries) as Partial<Record<TierKey, GitInfo>>;
-
   const vc = profile.versionCheck;
-  if (!vc.enabled) return { versionCheckEnabled: false, git, poms: {}, issues: [], checkedAt: Date.now() };
-
   const poms: Partial<Record<TierKey, TierPom>> = {};
   const errors: Partial<Record<TierKey, string>> = {};
   const pomMtime: Partial<Record<TierKey, number>> = {};
@@ -78,6 +67,25 @@ export async function runChecks(settings: Settings, selection: TierSelection): P
       inherited = {};
     }
   }
+  return { poms, errors, pomMtime };
+}
+
+/** Git info for every tier, plus the version checks for the tiers in `selection`. */
+export async function runChecks(settings: Settings, selection: TierSelection): Promise<CheckReport> {
+  const profile = getActiveProfile(settings);
+  const inRun = selectedTiers(selection);
+  const gitEntries = await Promise.all(
+    TIER_KEYS.map(async (k) => {
+      const base = profile.tiers[k].baseBranch.trim() || profile.baseBranch;
+      return [k, await readGitInfo(tierPath(profile, k), base)] as const;
+    }),
+  );
+  const git = Object.fromEntries(gitEntries) as Partial<Record<TierKey, GitInfo>>;
+
+  const vc = profile.versionCheck;
+  if (!vc.enabled) return { versionCheckEnabled: false, git, poms: {}, issues: [], checkedAt: Date.now() };
+
+  const { poms, errors, pomMtime } = await readTierPoms(settings);
 
   // The installed parent of each built tier whose lower tier is not part of the run.
   const m2 = await resolveM2Repo(settings);

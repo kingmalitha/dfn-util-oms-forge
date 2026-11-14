@@ -21,6 +21,11 @@ export interface RunRecord {
   customArgs?: string;
   selection: TierSelection;
   skipPackaging?: boolean;
+  modules?: Partial<Record<TierKey, string[]>>;
+  alsoMake?: boolean;
+  argsOverride?: Partial<Record<TierKey, string[]>>;
+  /** Id of the release this run is a step of. */
+  release?: string;
   startedAt: number;
   endedAt?: number;
   status: HistoryStatus;
@@ -67,6 +72,17 @@ function toTier(raw: Omit<TierResult, "digest"> & { digest?: StoredDigest }): Ti
   };
 }
 
+/** A per-tier map from run.json, keeping only known tiers whose value passes `ok`; undefined when nothing is left. */
+function tierRecord<T>(raw: unknown, ok: (v: unknown) => boolean): Partial<Record<TierKey, T>> | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const out: Partial<Record<TierKey, T>> = {};
+  for (const k of TIER_KEYS) {
+    const v = (raw as Record<string, unknown>)[k];
+    if (ok(v)) out[k] = v as T;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 async function readRun(root: string, name: string, liveDir: string): Promise<RunRecord | null> {
   try {
     const dir = await join(root, name);
@@ -86,6 +102,10 @@ async function readRun(root: string, name: string, liveDir: string): Promise<Run
       customArgs: typeof j.customArgs === "string" ? j.customArgs : undefined,
       selection: j.selection?.kind ? j.selection : { kind: "all" },
       skipPackaging: j.skipPackaging === true ? true : undefined,
+      modules: tierRecord<string[]>(j.modules, (v) => Array.isArray(v) && v.every((m) => typeof m === "string")),
+      alsoMake: typeof j.alsoMake === "boolean" ? j.alsoMake : undefined,
+      argsOverride: tierRecord<string[]>(j.argsOverride, (v) => Array.isArray(v) && v.every((m) => typeof m === "string")),
+      release: typeof j.release === "string" ? j.release : undefined,
       startedAt: j.startedAt,
       endedAt: typeof j.endedAt === "number" ? j.endedAt : undefined,
       status,

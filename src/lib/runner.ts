@@ -4,7 +4,8 @@ import { TIER_KEYS, getActiveProfile, getProfileJdk, tierPath, type Settings, ty
 import { collectTierDigest, type ReportDigest } from "./reports";
 import { collectCrashFiles, isCrashLine, type CrashFile } from "./crash";
 import { LineDecoder, decodeBytes, toBytes } from "./decode";
-import { buildMavenArgs, formatCommand, type BuildMode } from "./maven";
+import { buildMavenArgs, formatCommand, perfArgsFor, type BuildMode } from "./maven";
+import { readHead } from "./git";
 import { parseReactorSummary, type ModuleTime } from "./reactor";
 
 export type TierStatus = "idle" | "running" | "passed" | "failed" | "skipped" | "cancelled";
@@ -28,6 +29,8 @@ export interface TierResult {
   path?: string;
   /** The command line that was run, for display. */
   command?: string;
+  /** Full git HEAD of the tier folder when its build started (absent on older runs or when git could not read it). */
+  head?: string;
   /** Failed-test digest parsed from surefire/failsafe reports (after the tier ran). */
   digest?: ReportDigest;
   /** True when the log showed a forked VM crash. */
@@ -47,6 +50,12 @@ export interface RunOptions {
   selection: TierSelection;
   /** Leave out each tier's configured skip modules (`-pl !A,!B`). Default off. */
   skipPackaging?: boolean;
+  /** Modules to build per tier (`-pl A,B`); a tier with none builds whole. Not combined with skipPackaging for that tier. */
+  modules?: Partial<Record<TierKey, string[]>>;
+  /** With modules: also make the upstream modules (`-am`). Default on. */
+  alsoMake?: boolean;
+  /** Exact Maven arguments per tier (single test runs); replaces the mode, scope and extra args. */
+  argsOverride?: Partial<Record<TierKey, string[]>>;
   /** Run folder; when set, crash files are collected into <runDir>/crash. */
   runDir?: string;
   /** Called whenever a tier's result changes (status, duration, reason). */
@@ -179,10 +188,15 @@ export class BuildRun {
 
   private async runTier(tier: TierKey, cwd: string, cfg: TierConfig): Promise<boolean> {
     const { settings, opts } = this;
-    const args = buildMavenArgs(settings, opts.mode, cfg.extraArgs, opts.customArgs, {
-      skipModules: opts.skipPackaging ? cfg.skipModules : [],
-      threads: cfg.threads,
-    });
+    const args =
+      opts.argsOverride?.[tier] ??
+      buildMavenArgs(
+        settings,
+        opts.mode,
+        cfg.extraArgs,
+        opts.customArgs,
+        perfArgsFor(cfg, { skipPackaging: opts.skipPackaging, modules: opts.modules?.[tier], alsoMake: opts.alsoMake }),
+      );
     const command = formatCommand(args);
     const startedAt = Date.now();
     this.update(tier, { status: "running", startedAt, command, path: cwd });
@@ -196,6 +210,9 @@ export class BuildRun {
       finish("failed", { reason });
       return false;
     }
+    // The commit being built (Smart build compares against it later); unknown when git cannot read the folder.
+    const head = await readHead(cwd);
+    if (head) this.update(tier, { head });
     log(`> ${cwd}`, "info");
     log(`> ${command}`, "info");
 

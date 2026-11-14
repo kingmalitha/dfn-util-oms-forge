@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, GitBranch } from "lucide-react";
+import { GitBranch } from "lucide-react";
 import { CopyButton, PathText } from "@/components/PathText";
 import { StatusBadge, STATUS_TONE } from "@/components/status";
 import type { GitInfo } from "@/lib/git";
@@ -62,25 +62,25 @@ export function TierCard({ label, path, role, selected, result, git, now, lastMs
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <StatusBadge status={status} />
-          {elapsed && <span className="text-muted-foreground text-xs tabular-nums">· {elapsed}</span>}
+          <span className="text-muted-foreground min-w-14 text-xs tabular-nums">· {elapsed || "—"}</span>
         </div>
       </div>
-      {lastMs !== undefined && (
-        <div className="text-muted-foreground mt-1 text-xs tabular-nums" title="Duration of the last passed run with this command">
-          last {formatDuration(lastMs)}
-        </div>
-      )}
+      <div className="text-muted-foreground mt-1 min-h-4 text-xs tabular-nums" title="Duration of the last passed run with this command">
+        last {lastMs !== undefined ? formatDuration(lastMs) : "—"}
+      </div>
       <div className="mt-2 flex items-center gap-1">
         <PathText path={path} className="flex-1" />
         <CopyButton text={path} label="Copy folder path" />
       </div>
       <GitLine git={git} />
-      {result?.crashed && <div className="text-warning mt-2 text-xs">VM crash</div>}
-      {result?.reason && status === "failed" && (
-        <div className="text-danger mt-2 line-clamp-3 text-xs" title={result.reason}>
-          {result.reason}
-        </div>
-      )}
+      <div className="mt-2 flex min-h-4 items-center gap-2 text-xs">
+        {result?.crashed && <span className="text-warning shrink-0">VM crash</span>}
+        {result?.reason && status === "failed" && (
+          <span className="text-danger truncate" title={result.reason}>
+            {result.reason}
+          </span>
+        )}
+      </div>
       {/* Thin progress line. */}
       <span className="bg-border absolute inset-x-0 bottom-0 h-px" aria-hidden />
       <span
@@ -96,6 +96,7 @@ export function TierCard({ label, path, role, selected, result, git, now, lastMs
   );
 }
 
+/** Only the branch name; the GIT popup in the header has the full detail. The line is always reserved so the card does not jump. */
 function GitLine({ git }: { git?: GitInfo }) {
   if (!git) return <div className="text-muted-foreground mt-2 min-h-5 text-xs">Reading git...</div>;
   if (!git.ok) {
@@ -106,37 +107,12 @@ function GitLine({ git }: { git?: GitInfo }) {
     );
   }
   const branch = git.branch || `detached @ ${git.hash ?? "?"}`;
-  const upTitle = git.baseRef ? `${git.ahead} ahead of ${git.baseRef} (cached ref)` : git.baseNote;
   return (
-    <div className="mt-2 space-y-0.5 text-xs">
-      <div className="flex min-h-5 items-center gap-x-3 gap-y-1">
-        <span className="flex min-w-0 items-center gap-1.5 font-mono" title={`${branch}${git.hash ? ` @ ${git.hash}` : ""}`}>
-          <GitBranch className="text-muted-foreground size-3.5 shrink-0" />
-          <span className="truncate">{branch}</span>
-        </span>
-        <span className="ml-auto flex shrink-0 items-center gap-2 tabular-nums">
-          {git.ahead !== undefined && git.behind !== undefined ? (
-            <>
-              <span className={git.ahead > 0 ? "" : "text-muted-foreground"} title={upTitle}>
-                <ArrowUp className="inline size-3" />
-                {git.ahead}
-              </span>
-              <span className={git.behind > 0 ? "text-warning" : "text-muted-foreground"} title={`${git.behind} behind ${git.baseRef} (cached ref)`}>
-                <ArrowDown className="inline size-3" />
-                {git.behind}
-              </span>
-            </>
-          ) : (
-            <span className="text-muted-foreground" title={git.baseNote}>
-              no base
-            </span>
-          )}
-        </span>
-      </div>
-      <div className="text-muted-foreground flex items-center gap-3">
-        <span className={git.tracked > 0 ? "text-warning" : ""}>{git.tracked} changed</span>
-        <span>{git.untracked} untracked</span>
-      </div>
+    <div className="mt-2 flex min-h-5 items-center gap-1.5 text-xs">
+      <GitBranch className="text-muted-foreground size-3.5 shrink-0" />
+      <span className="truncate font-mono" title={branch}>
+        {branch}
+      </span>
     </div>
   );
 }

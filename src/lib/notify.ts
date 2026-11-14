@@ -1,5 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
+import type { ReleaseRecord } from "./release";
 import { selectedTiers, type RunResult, type TierSelection } from "./runner";
 import { tierRole } from "./settings";
 
@@ -21,15 +22,37 @@ export function finishMessage(res: RunResult, selection: TierSelection, duration
   return `PASSED · ${range} · ${total}`;
 }
 
-/** Desktop notification for a finished run; only when the window is not focused. Never throws. */
-export async function notifyRunFinished(res: RunResult, selection: TierSelection, durationMs: number): Promise<void> {
+/** Desktop notification; only when the window is not focused. Never throws. */
+export async function notify(body: string): Promise<void> {
   try {
     if (await getCurrentWindow().isFocused()) return;
     let granted = await isPermissionGranted();
     if (!granted) granted = (await requestPermission()) === "granted";
     if (!granted) return;
-    sendNotification({ title: "OMS Forge", body: finishMessage(res, selection, durationMs) });
+    sendNotification({ title: "OMS Forge", body });
   } catch (e) {
     console.error("notification failed", e);
   }
+}
+
+/** Desktop notification for a finished run; only when the window is not focused. Never throws. */
+export async function notifyRunFinished(res: RunResult, selection: TierSelection, durationMs: number): Promise<void> {
+  await notify(finishMessage(res, selection, durationMs));
+}
+
+/** The one notification at the end of a release, e.g. "RELEASED 3.090.00.0 · 41m 02s". */
+export async function notifyReleaseFinished(rec: ReleaseRecord): Promise<void> {
+  const total = formatTotal((rec.endedAt ?? Date.now()) - rec.startedAt);
+  const failed = rec.steps.find((s) => s.status === "failed" && !s.accepted);
+  const body =
+    rec.status === "released"
+      ? `RELEASED ${rec.version} · ${total}`
+      : rec.status === "released-with-failures"
+        ? `RELEASED WITH FAILURES ${rec.version} · ${total}`
+        : rec.status === "cancelled"
+          ? "Release cancelled"
+          : failed
+            ? `Release FAILED at ${tierRole(failed.tier)} ${failed.modeName} · ${total}`
+            : `Release FAILED · ${total}`;
+  await notify(body);
 }

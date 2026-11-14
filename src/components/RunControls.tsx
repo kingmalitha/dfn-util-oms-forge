@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Play, Square } from "lucide-react";
+import { ModuleSelect } from "@/components/ModuleSelect";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -30,6 +31,13 @@ interface Props {
   onSkipPackaging: (v: boolean) => void;
   /** Configured skip modules per tier (what the switch leaves out). */
   skipModules: Record<TierKey, string[]>;
+  /** Tier folders, for the module pickers. */
+  tierPaths: Record<TierKey, string>;
+  /** Modules picked per tier (empty: the whole tier). */
+  moduleSel: Partial<Record<TierKey, string[]>>;
+  onModules: (tier: TierKey, modules: string[]) => void;
+  alsoMake: boolean;
+  onAlsoMake: (v: boolean) => void;
   running: boolean;
   /** Tier currently building, for the stop confirmation. */
   runningTier?: TierKey;
@@ -40,6 +48,15 @@ interface Props {
 export function RunControls(p: Props) {
   const [confirmStop, setConfirmStop] = useState(false);
   const skipTotal = p.selectedTiers.reduce((n, k) => n + p.skipModules[k].length, 0);
+  const picked = p.selectedTiers.some((k) => (p.moduleSel[k] ?? []).length > 0);
+  const modulesSummary = picked
+    ? p.selectedTiers
+        .map((k) => {
+          const sel = p.moduleSel[k] ?? [];
+          return `${tierRole(k)}: ${sel.length === 0 ? "All" : sel.length <= 2 ? sel.join(", ") : `${sel.length} modules`}`;
+        })
+        .join(" · ")
+    : "All";
   const selValue = p.selection.kind === "all" ? "all" : `${p.selection.kind}:${p.selection.tier}`;
   const onSel = (v: string) => {
     if (v === "all") return p.onSelection({ kind: "all" });
@@ -120,9 +137,10 @@ export function RunControls(p: Props) {
         <Switch checked={p.skipPackaging} disabled={p.running || skipTotal === 0} onCheckedChange={p.onSkipPackaging} />
         <span className="field-label">Skip packaging</span>
         {p.skipPackaging && <span className="text-warning text-xs">No EAR/WAR is produced: not for deploy builds</span>}
+        {p.skipPackaging && picked && <span className="text-muted-foreground text-xs">(not applied to tiers with picked modules)</span>}
       </label>
 
-      <div className="ml-auto self-end">
+      <div className="ml-auto flex items-center gap-2 self-end">
         {p.running ? (
           <Button variant="destructive" className="h-10 min-w-40 px-6" onClick={() => setConfirmStop(true)}>
             <Square className="fill-current" /> Stop
@@ -158,6 +176,33 @@ export function RunControls(p: Props) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <Accordion type="single" collapsible className="basis-full">
+        <AccordionItem value="modules">
+          <AccordionTrigger>
+            Modules
+            <span className="text-foreground font-mono text-xs font-normal tracking-normal normal-case">{modulesSummary}</span>
+          </AccordionTrigger>
+          <AccordionContent>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {p.selectedTiers.map((k) => (
+                <ModuleSelect
+                  key={k}
+                  role={tierRole(k)}
+                  path={p.tierPaths[k]}
+                  selected={p.moduleSel[k] ?? []}
+                  onChange={(v) => p.onModules(k, v)}
+                  disabled={p.running}
+                />
+              ))}
+              <label className="ml-2 flex items-center gap-2" title="Also build the modules the picked ones depend on (-am), within the tier. Lower tiers still come from ~/.m2.">
+                <Switch checked={p.alsoMake} disabled={p.running || !picked} onCheckedChange={p.onAlsoMake} />
+                <span className="field-label">Also make</span>
+              </label>
+            </div>
+          </AccordionContent>
+        </AccordionItem>
+      </Accordion>
 
       <Accordion type="single" collapsible className="basis-full">
         <AccordionItem value="commands">
