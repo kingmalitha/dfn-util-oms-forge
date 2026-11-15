@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ChevronRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -102,43 +102,49 @@ export function IntegrationsPage({ settings, onSave, detailRequest }: Props) {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <h2 className="panel-title">Apps</h2>
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-4">
+    <section aria-label="Apps" className="bg-card flex flex-col border">
+      <div className="flex items-center gap-3 border-b px-5 py-3">
+        <h2 className="panel-title">Apps</h2>
+        <span className="text-muted-foreground text-xs tabular-nums">{INTEGRATIONS.length} apps</span>
+      </div>
+      <div className="flex flex-col divide-y divide-[#1f1f1f]">
         {INTEGRATIONS.map((i) => {
           const Icon = i.icon;
           const st = i.Detail ? statuses[i.id] : "coming-soon";
           const badge = st ? BADGE[st] : undefined;
           return (
-            <div key={i.id} className="relative aspect-square">
+            <div key={i.id} className={cn("flex items-center gap-4 px-5 py-3", !i.Detail && "opacity-50")}>
               <button
                 type="button"
                 disabled={!i.Detail}
                 onClick={() => setOpen(i.id)}
                 className={cn(
-                  "bg-card focus-visible:ring-ring/50 flex size-full flex-col items-start gap-3 border p-5 text-left outline-none transition-colors focus-visible:ring-2",
-                  i.Detail ? "hover:bg-[#141414]" : "cursor-not-allowed opacity-50",
+                  "focus-visible:ring-ring/50 -my-1 flex min-w-0 flex-1 items-center gap-4 py-1 text-left outline-none focus-visible:ring-2",
+                  i.Detail ? "group" : "cursor-not-allowed",
                 )}
               >
-                <Icon className="size-8" strokeWidth={1.5} />
-                <span className="panel-title">{i.name}</span>
-                <span className="text-muted-foreground text-sm">{i.description}</span>
-                <span className="mt-auto">{badge && <Badge variant={badge.variant}>{badge.text}</Badge>}</span>
+                <Icon className="text-muted-foreground size-5 shrink-0" strokeWidth={1.5} />
+                <span className="flex min-w-0 flex-col">
+                  <span className="text-sm font-semibold tracking-widest uppercase group-hover:underline">{i.name}</span>
+                  <span className="text-muted-foreground truncate text-xs">{i.description}</span>
+                </span>
               </button>
-              {i.Detail && (
+              {badge && <Badge variant={badge.variant}>{badge.text}</Badge>}
+              {i.Detail ? (
                 <Switch
-                  className="absolute top-4 right-4"
                   aria-label={`${i.name} enabled`}
                   checked={isIntegrationEnabled(settings, i.id)}
-                  onClick={(e) => e.stopPropagation()}
                   onCheckedChange={(on) => setConfirm({ id: i.id, on })}
                 />
+              ) : (
+                <span className="w-8" aria-hidden />
               )}
+              <ChevronRight className={cn("text-muted-foreground size-4 shrink-0", !i.Detail && "invisible")} aria-hidden />
             </div>
           );
         })}
       </div>
       {dialog}
-    </div>
+    </section>
   );
 }

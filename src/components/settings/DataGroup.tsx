@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { DATA_KINDS, clearData, dataInfo, type DataInfo, type DataKind } from "@/lib/appData";
-import { SectionHead, type SettingsGroupDef } from "./shared";
+import { SectionHead, useSettingsCtx, type SettingsGroupDef } from "./shared";
 
 const CONFIRM_WORD = "confirm";
 
@@ -24,6 +24,7 @@ function infoText(kind: DataKind, i: DataInfo | undefined): string {
 }
 
 function ClearData() {
+  const { busy: live } = useSettingsCtx();
   const [info, setInfo] = useState<Partial<Record<DataKind, DataInfo>>>({});
   const [sel, setSel] = useState<Set<DataKind>>(new Set());
   const [open, setOpen] = useState(false);
@@ -56,6 +57,10 @@ function ClearData() {
   const chosen = DATA_KINDS.filter((d) => sel.has(d.kind));
 
   const run = async () => {
+    if (live) {
+      setError("Stop the build/release first.");
+      return;
+    }
     setBusy(true);
     setError("");
     const lines: string[] = [];
@@ -97,9 +102,10 @@ function ClearData() {
           </label>
         ))}
       </div>
-      <Button variant="destructive" disabled={chosen.length === 0} onClick={() => setOpen(true)}>
+      <Button variant="destructive" disabled={chosen.length === 0 || live} onClick={() => setOpen(true)}>
         <Trash2 /> Clear data...
       </Button>
+      {live && <p className="text-muted-foreground text-xs">Stop the build/release first.</p>}
 
       <Dialog open={open} onOpenChange={(o) => (o ? setOpen(true) : close())}>
         <DialogContent className="max-w-lg" showClose={false}>
@@ -145,7 +151,7 @@ function ClearData() {
                 <Button variant="outline" disabled={busy} onClick={close}>
                   Cancel
                 </Button>
-                <Button variant="destructive" className="bg-danger text-white hover:bg-danger/80" disabled={busy || word !== CONFIRM_WORD} onClick={() => void run()}>
+                <Button variant="destructive" className="bg-danger text-white hover:bg-danger/80" disabled={busy || live || word !== CONFIRM_WORD} onClick={() => void run()}>
                   {busy ? "Clearing..." : "Clear"}
                 </Button>
               </>

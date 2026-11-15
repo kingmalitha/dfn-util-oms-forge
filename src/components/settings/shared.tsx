@@ -17,6 +17,8 @@ export const DEFAULTS_SCOPE = "defaults";
 
 /** Everything a settings section needs from the page: the draft and the editors that change it. */
 export interface SettingsCtx {
+  /** A build or release is live. */
+  busy: boolean;
   draft: Settings;
   edit: (fn: (d: Settings) => void) => void;
   setJdk: (id: string, patch: Partial<Jdk>) => void;

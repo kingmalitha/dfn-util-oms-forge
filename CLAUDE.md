@@ -1,7 +1,7 @@
 # CLAUDE.md — OMS Forge (folder: oms-builder)
 
 OMS Forge is a desktop tool, built with Tauri 2 + React + TypeScript, that builds the OMS Core → Country → Custom Maven chain.
-Read `PLAN.md` first. It covers scope, stack, environment, what is done (v1), and the v2 roadmap.
+Read `PLAN.md` first; implemented work is in `docs/DONE.md`. PLAN.md covers scope, stack, environment, layout, the remaining roadmap and open items.
 
 ## Rules
 
@@ -66,7 +66,9 @@ Read `PLAN.md` first. It covers scope, stack, environment, what is done (v1), an
 ## Workflow
 
 The user prefers delegating: a Haiku agent for read-only scouting, and a Sonnet agent for writing code.
+The project agents are `.claude/agents/scout.md` (Haiku, read-only) and `.claude/agents/executor.md` (Sonnet, writes code).
 The main session coordinates the agents, checks their reports, and relays the results.
+When work is finished, record it in `docs/DONE.md` and keep only unfinished items in `PLAN.md`.
 
 ## Commands
 

@@ -12,6 +12,7 @@ import type { NoteData, NoteItem } from "./noteDoc";
 import { saveNoteDraft, type NoteDraft, type NoteRangeMode } from "./noteDraft";
 import { previousRelease, safeName, saveRelease, type NoteRange, type ReleaseRecord } from "./release";
 import { collectTickets, formatNoteDate, type Collected, type Commit, type TicketRow, type TierCommits } from "./releaseNote";
+import { readTierPoms } from "./versionCheck";
 import { TIER_KEYS, getActiveProfile, isIntegrationEnabled, profileByName, tierPath, type Profile, type ReleaseConfig, type Settings, type TierKey } from "./settings";
 
 export const BUILTIN_TEMPLATE = "built-in";
@@ -217,6 +218,14 @@ export async function renderNoteDoc(rec: NoteSource, settings: Settings, opts: N
 
   const rows = rec.tickets ?? [];
   const env = rec.noteEnv;
+  // A standalone note has no release record: take the Core and Country versions from each tier's root POM.
+  const pomVer = async (k: TierKey, role: string): Promise<string> => {
+    if (rec.tiers[k]?.version) return "";
+    const v = (await readTierPoms(settings, profile).catch(() => null))?.poms[k]?.version;
+    return v ? `${v} (${role})` : "";
+  };
+  const fromPomCore = env?.core ? "" : await pomVer("core", "Core");
+  const fromPomCountry = env?.country ? "" : await pomVer("country", "Country");
   const branch = rec.type === "hotfix" ? (rec.tiers.custom?.branch ?? "-") : "-";
   const data: NoteData = {
     label: rec.label,
@@ -224,8 +233,8 @@ export async function renderNoteDoc(rec: NoteSource, settings: Settings, opts: N
     client: rec.profile,
     baseline: "-",
     branch: branch || "-",
-    coreVersion: env?.core || (rec.tiers.core?.version ? `${rec.tiers.core.version} (Core)` : "-"),
-    countryVersion: env?.country || (rec.tiers.country?.version ? `${rec.tiers.country.version} (Country)` : "-"),
+    coreVersion: env?.core || (rec.tiers.core?.version ? `${rec.tiers.core.version} (Core)` : fromPomCore || "-"),
+    countryVersion: env?.country || (rec.tiers.country?.version ? `${rec.tiers.country.version} (Country)` : fromPomCountry || "-"),
     history,
     newFeatures: items(rows, "NEW"),
     changed: items(rows, "CHG"),

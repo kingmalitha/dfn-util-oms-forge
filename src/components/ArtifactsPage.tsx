@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, HardDrive, RefreshCw, Square, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -6,12 +6,16 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { Input } from "@/components/ui/input";
 import { TablePager, usePaged } from "@/components/ui/table-pager";
 import {
+  clearScanCache,
   cleanupRoot,
   formatSize,
   groupByVersion,
+  loadScanCache,
   removeVersionDir,
   rootProblem,
+  saveScanCache,
   scanCleanup,
+  timeAgo,
   type CancelToken,
   type CleanupScan,
   type VersionGroup,
@@ -40,6 +44,7 @@ function Check({ on, onChange, label, disabled }: { on: boolean; onChange: (v: b
 /** Disk cleanup of one local repository folder (the cleanup root), grouped by version. */
 export function ArtifactsPage({ settings, busy, onSave }: Props) {
   const [scan, setScan] = useState<CleanupScan | null>(null);
+  const [scannedAt, setScannedAt] = useState<number | null>(null);
   const [problem, setProblem] = useState("");
   const [scanning, setScanning] = useState(false);
   const [progress, setProgress] = useState("");
@@ -73,7 +78,12 @@ export function ArtifactsPage({ settings, busy, onSave }: Props) {
       }
       setProblem((await rootProblem(root)) ?? "");
       const r = await scanCleanup(root, token, setProgress);
-      if (!token.cancelled && scanId.current === id) setScan(r);
+      if (!token.cancelled && scanId.current === id) {
+        const at = Date.now();
+        setScan(r);
+        setScannedAt(at);
+        void saveScanCache(r, at).catch(() => undefined);
+      }
     } catch (e) {
       setError(`Scan failed: ${msg(e)}`);
     } finally {
@@ -83,6 +93,25 @@ export function ArtifactsPage({ settings, busy, onSave }: Props) {
       }
     }
   }, [settings]);
+
+  // Open with the last scan when it is for the current cleanup folder.
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      const root = cleanupRoot(await resolveM2Repo(settings), settings.m2CleanupPath);
+      const c = root ? await loadScanCache(root) : null;
+      if (alive && c && !scanId.current) {
+        setScan(c.scan);
+        setScannedAt(c.scannedAt);
+        setProblem((await rootProblem(c.scan.root)) ?? "");
+      }
+    })().catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+    // Only on open and when the cleanup folder or repository changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings.m2CleanupPath, settings.m2Repo]);
 
   const stopScan = () => {
     cancelRef.current.cancelled = true;
@@ -94,6 +123,8 @@ export function ArtifactsPage({ settings, busy, onSave }: Props) {
     try {
       await onSave({ m2CleanupPath: v });
       setScan(null);
+      setScannedAt(null);
+      void clearScanCache().catch(() => undefined);
     } catch (e) {
       setError(`Could not save: ${msg(e)}`);
     }
@@ -140,7 +171,9 @@ export function ArtifactsPage({ settings, busy, onSave }: Props) {
     }
     const left = scan.versions.flatMap((g) => g.dirs).filter((d) => !gone.has(d.path));
     const next = groupByVersion(left);
-    setScan({ ...scan, total: left.reduce((n, d) => n + d.bytes, 0), versions: next });
+    const updated = { ...scan, total: left.reduce((n, d) => n + d.bytes, 0), versions: next };
+    setScan(updated);
+    void saveScanCache(updated, scannedAt ?? Date.now()).catch(() => undefined);
     setSelected((s) => new Set([...s].filter((v) => next.some((g) => g.version === v))));
     if (failed.length) setError(`${failed.length} folder${failed.length === 1 ? "" : "s"} not deleted: ${failed.slice(0, 3).join("; ")}${failed.length > 3 ? "; ..." : ""}`);
     setProgress("");
@@ -158,6 +191,11 @@ export function ArtifactsPage({ settings, busy, onSave }: Props) {
         <div className="flex flex-wrap items-center gap-3 border-b px-5 py-3">
           <h2 className="panel-title">Artifacts</h2>
           <div className="ml-auto flex items-center gap-2">
+            {scan && scannedAt && !scanning && (
+              <span className="text-muted-foreground text-xs" title={new Date(scannedAt).toLocaleString()}>
+                Scanned {timeAgo(scannedAt)}
+              </span>
+            )}
             {scanning && (
               <Button size="sm" variant="outline" onClick={stopScan}>
                 <Square /> Stop

@@ -4,7 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { buildMavenArgs, formatCommand } from "@/lib/maven";
-import { newJdk, type NotifyStyle } from "@/lib/settings";
+import { newJdk, type IdeKind, type NotifyStyle } from "@/lib/settings";
 import { Field, PathInput, SectionHead, type SettingsGroupDef } from "./shared";
 
 export const jdksGroup: SettingsGroupDef = {
@@ -242,6 +242,33 @@ export const generalGroup: SettingsGroupDef = {
                   <SelectItem value="themed">Themed popup</SelectItem>
                   <SelectItem value="windows">Windows toast</SelectItem>
                   <SelectItem value="off">Off</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
+        </>
+      ),
+    },
+    {
+      id: "ide",
+      label: "IDE",
+      render: ({ draft, edit }) => (
+        <>
+          <SectionHead title="IDE" desc='Used by "Open" on a failed test (and its stack trace lines) to jump to the source line.' />
+          <div className="bg-card border p-5">
+            <Field
+              label="IDE"
+              hint="Started by name from PATH: code.cmd (VS Code) or idea64.exe (IntelliJ). If it cannot start, the file:line is copied to the clipboard instead."
+              className="max-w-64"
+            >
+              <Select value={draft.ide.kind} onValueChange={(v) => edit((d) => void (d.ide.kind = v as IdeKind))}>
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="vscode">VS Code</SelectItem>
+                  <SelectItem value="idea">IntelliJ IDEA</SelectItem>
+                  <SelectItem value="none">None (copy path:line)</SelectItem>
                 </SelectContent>
               </Select>
             </Field>

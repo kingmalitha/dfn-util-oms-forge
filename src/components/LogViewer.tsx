@@ -41,6 +41,9 @@ export function LogViewer({ store, tierKeys, tierLabels, emptyText = "Maven outp
   const [maximized, setMaximized] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const searchBox = useRef<HTMLInputElement>(null);
+  const lastTop = useRef(0);
+  const section = useRef<HTMLElement>(null);
+  const hadLines = useRef(false);
 
   // `version` changes whenever the store has new lines; the arrays are mutated in place.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -84,13 +87,20 @@ export function LogViewer({ store, tierKeys, tierLabels, emptyText = "Maven outp
   useEffect(() => {
     const el = box.current;
     if (autoScroll && el) el.scrollTop = el.scrollHeight;
-  }, [lines.length, autoScroll]);
+    // A new run while following: bring the whole log panel into view, so its tail is not below the page fold.
+    if (autoScroll && lines.length > 0 && !hadLines.current) section.current?.scrollIntoView({ block: "end" });
+    hadLines.current = lines.length > 0;
+  }, [lines.length, version, autoScroll]);
 
   const onScroll = () => {
     const el = box.current;
     if (!el) return;
     setScrollTop(el.scrollTop);
-    if (autoScroll && el.scrollHeight - el.scrollTop - el.clientHeight > 40) setAutoScroll(false);
+    // Only an upward scroll means the user left the tail. While following, new lines can grow the
+    // content between our programmatic scroll and its (async) scroll event, so "far from bottom" alone is not intent.
+    const movedUp = el.scrollTop < lastTop.current - 2;
+    lastTop.current = el.scrollTop;
+    if (autoScroll && movedUp && el.scrollHeight - el.scrollTop - el.clientHeight > 40) setAutoScroll(false);
   };
 
   const jumpTo = (idx: number) => {
@@ -144,6 +154,7 @@ export function LogViewer({ store, tierKeys, tierLabels, emptyText = "Maven outp
 
   return (
     <section
+      ref={section}
       aria-label="Build log"
       className={cn(
         "bg-card flex flex-col overflow-hidden border",

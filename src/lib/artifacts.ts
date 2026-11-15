@@ -4,8 +4,8 @@
  * Scanning is read-only. The only delete is `removeVersionDir` (one version folder of one artifact), validated
  * right before the remove. The Tauri capability allows removal only under `$HOME/.m2/repository/com/dfn/oms/**`.
  */
-import { exists, readDir, remove, stat } from "@tauri-apps/plugin-fs";
-import { homeDir } from "@tauri-apps/api/path";
+import { exists, readDir, readTextFile, remove, stat, writeTextFile } from "@tauri-apps/plugin-fs";
+import { appDataDir, homeDir, join as pathJoin } from "@tauri-apps/api/path";
 
 /** One `<artifactId>/<version>` folder. */
 export interface VersionDir {
@@ -169,4 +169,46 @@ export async function removeVersionDir(path: string, root: string): Promise<void
   const problem = await removalProblem(path, root);
   if (problem) throw new Error(`${path}: refused (${problem})`);
   await remove(path, { recursive: true });
+}
+
+/** The last scan, kept in <appData>/artifacts-scan.json so the page opens with it. */
+export interface ScanCache {
+  /** Epoch ms of the scan. */
+  scannedAt: number;
+  scan: CleanupScan;
+}
+
+const CACHE_FILE = "artifacts-scan.json";
+
+export async function saveScanCache(scan: CleanupScan, scannedAt = Date.now()): Promise<void> {
+  const file = await pathJoin(await appDataDir(), CACHE_FILE);
+  await writeTextFile(file, JSON.stringify({ scannedAt, scan } satisfies ScanCache));
+}
+
+/** The saved scan, or null when there is none or it belongs to another cleanup root. */
+export async function loadScanCache(root: string): Promise<ScanCache | null> {
+  try {
+    const file = await pathJoin(await appDataDir(), CACHE_FILE);
+    if (!(await exists(file))) return null;
+    const c = JSON.parse(await readTextFile(file)) as ScanCache;
+    if (typeof c.scannedAt !== "number" || !c.scan || norm(c.scan.root) !== norm(root) || !Array.isArray(c.scan.versions)) return null;
+    return c;
+  } catch {
+    return null;
+  }
+}
+
+/** Forget the saved scan (cleanup folder changed). */
+export async function clearScanCache(): Promise<void> {
+  const file = await pathJoin(await appDataDir(), CACHE_FILE);
+  if (await exists(file)) await remove(file);
+}
+
+/** "5 min ago", "2 h ago", "3 d ago". */
+export function timeAgo(ms: number, now = Date.now()): string {
+  const s = Math.max(0, Math.round((now - ms) / 1000));
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
 }

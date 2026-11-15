@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { ArrowLeft, ArrowRight, Check, ClipboardCopy, FileText, FolderOpen, Plus, Save, ScrollText } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ClipboardCopy, FileText, FolderOpen, Plus, Save, ScrollText, Trash2 } from "lucide-react";
 import { FilePath, KV, Panel } from "@/components/release/parts";
 import { NoteGenerateFields, NoteTable, pickHistoryFile, short } from "@/components/release/NoteParts";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { TablePager, usePaged } from "@/components/ui/table-pager";
 import { logRecent } from "@/lib/git";
 import { BUILTIN_TEMPLATE, NeedHistoryError, collectForProfile, findPreviousNote, generateDraftNote, labelFromNote, standaloneRange } from "@/lib/noteGen";
-import { createNoteDir, listNoteDrafts, saveNoteDraft, type NoteDraft, type NoteRangeMode } from "@/lib/noteDraft";
+import { createNoteDir, deleteNoteDraft, listNoteDrafts, saveNoteDraft, type NoteDraft, type NoteRangeMode } from "@/lib/noteDraft";
 import { showInExplorer } from "@/lib/openFolder";
 import { readReleaseDefaults } from "@/lib/preflight";
 import { previousRelease, safeName, type NoteRange, type ReleaseRecord } from "@/lib/release";
@@ -541,6 +541,9 @@ export function NotesPage(props: Props) {
   // `null`: the list. `n` makes every open a fresh editor, even for the same draft.
   const [open, setOpen] = useState<{ draft: NoteDraft | null; n: number } | null>(null);
   const [count, setCount] = useState(0);
+  const [delAsk, setDelAsk] = useState<NoteDraft | null>(null);
+  const [delBusy, setDelBusy] = useState(false);
+  const [delError, setDelError] = useState("");
   const paged = usePaged(drafts);
 
   const reload = () => {
@@ -553,6 +556,21 @@ export function NotesPage(props: Props) {
     );
   };
   useEffect(reload, []);
+
+  const doDelete = async () => {
+    if (!delAsk) return;
+    setDelBusy(true);
+    setDelError("");
+    try {
+      await deleteNoteDraft(delAsk);
+      setDelAsk(null);
+      reload();
+    } catch (e) {
+      setDelError(msg(e));
+    } finally {
+      setDelBusy(false);
+    }
+  };
 
   const profileId = getActiveProfile(props.settings).id;
   const openEditor = (draft: NoteDraft | null) => {
@@ -592,7 +610,7 @@ export function NotesPage(props: Props) {
         ) : (
           <div className="border">
             {paged.slice.map((d) => (
-              <div key={d.id} className="grid grid-cols-[minmax(10rem,2fr)_8rem_9rem_6rem_minmax(8rem,2fr)_5rem] items-center gap-3 border-b px-3 py-2 text-xs last:border-b-0">
+              <div key={d.id} className="grid grid-cols-[minmax(10rem,2fr)_8rem_9rem_6rem_minmax(8rem,2fr)_8rem] items-center gap-3 border-b px-3 py-2 text-xs last:border-b-0">
                 <span className="min-w-0 truncate font-mono" title={d.label}>
                   {d.label || "(no label)"}
                 </span>
@@ -602,15 +620,44 @@ export function NotesPage(props: Props) {
                 <span className={cn("min-w-0 truncate font-mono", d.notePath ? "" : "text-muted-foreground")} title={d.notePath}>
                   {d.notePath ?? "Draft: not generated"}
                 </span>
-                <Button size="sm" variant="outline" onClick={() => openEditor(d)}>
-                  Open
-                </Button>
+                <div className="flex items-center gap-1.5">
+                  <Button size="sm" variant="outline" onClick={() => openEditor(d)}>
+                    Open
+                  </Button>
+                  <Button size="icon" variant="ghost" aria-label={`Delete draft ${d.label || d.id}`} title="Delete draft" onClick={() => { setDelError(""); setDelAsk(d); }}>
+                    <Trash2 />
+                  </Button>
+                </div>
               </div>
             ))}
             <TablePager page={paged.page} pages={paged.pages} total={paged.total} onPage={paged.setPage} />
           </div>
         )}
       </Panel>
+
+      <Dialog open={!!delAsk} onOpenChange={(o) => !delBusy && !o && setDelAsk(null)}>
+        <DialogContent className="max-w-md" showClose={false}>
+          <DialogHeader>
+            <DialogTitle>Delete draft?</DialogTitle>
+            <DialogDescription>
+              The draft {delAsk?.label || delAsk?.id} and its app-data copy are removed. {delAsk?.notePath ? "The note already written to its output folder is not touched. " : ""}This cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          {delError && (
+            <p role="alert" className="text-danger text-xs break-words">
+              {delError}
+            </p>
+          )}
+          <DialogFooter>
+            <Button variant="outline" disabled={delBusy} onClick={() => setDelAsk(null)}>
+              Cancel
+            </Button>
+            <Button variant="destructive" disabled={delBusy} onClick={() => void doDelete()}>
+              <Trash2 /> {delBusy ? "Deleting..." : "Delete"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

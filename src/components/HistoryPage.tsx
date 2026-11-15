@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ChevronDown, ChevronRight, Coffee, History, RefreshCw, RotateCcw, Rocket, Trash2 } from "lucide-react";
 import { BuildTrendChart } from "@/components/BuildTrendChart";
+import { ExportZipButton } from "@/components/ExportZipButton";
 import { CopyButton } from "@/components/PathText";
 import { StatusBadge, STATUS_TONE } from "@/components/status";
-import { TestDigest } from "@/components/TestDigest";
+import { SlowestTests, TestModuleBars, TestTierBars } from "@/components/TestCharts";
+import { RerunFailedBar } from "@/components/RerunFailed";
+import { TestDigest, type TestFilter } from "@/components/TestDigest";
 import { LogViewer } from "@/components/LogViewer";
 import { formatDuration } from "@/components/TierCard";
 import { Button } from "@/components/ui/button";
@@ -11,6 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { TablePager, usePaged } from "@/components/ui/table-pager";
 import { deleteRun, listRuns, loadRunStore, previousTierRun, type HistoryStatus, type RunRecord } from "@/lib/history";
 import { CUSTOM_MODE, TEST_MODE, modeArgsText, splitArgs } from "@/lib/maven";
+import { failuresByTier, itModeArgs, type RerunOptions } from "@/lib/rerunFailed";
 import { listReleases, type ReleaseRecord, type ReleaseStatus } from "@/lib/release";
 import type { LogStore } from "@/lib/logstore";
 import type { TierSelection, TierStatus } from "@/lib/runner";
@@ -36,7 +40,8 @@ function selectionText(s: TierSelection): string {
   return s.kind === "from" ? `From ${tierRole(s.tier)}` : `${tierRole(s.tier)} only`;
 }
 
-function modeText(settings: Settings, mode: string): string {
+function modeText(settings: Settings, mode: string, kind?: RunRecord["kind"]): string {
+  if (kind === "failed-rerun") return "Failed rerun";
   if (mode === CUSTOM_MODE) return "Custom";
   if (mode === TEST_MODE) return "Test";
   return settings.buildModes.find((m) => m.id === mode)?.name || mode || "-";
@@ -159,7 +164,7 @@ export function HistoryPage({ settings, liveDir, liveRelease = "", onRerun, busy
                 {r.profile || "-"}
               </span>
               <span className="truncate" title={r.mode === CUSTOM_MODE ? r.customArgs : undefined}>
-                {modeText(settings, r.mode)}
+                {modeText(settings, r.mode, r.kind)}
               </span>
               <span className="truncate">{selectionText(r.selection)}</span>
               {TIER_KEYS.map((k) => {
@@ -287,6 +292,31 @@ function ReleaseRow({ rec, runs, onOpenRun }: { rec: ReleaseRecord; runs: RunRec
         </div>
       )}
     </div>
+  );
+}
+
+/** Test charts of a run plus its failed-test list; clicking a chart segment or module row filters the list. */
+function RunTestResults({ run, tierLabels, tierPaths, modeArgs, offline, rerunOpts, ide }: { run: RunRecord; tierLabels: Record<TierKey, string>; tierPaths: Record<TierKey, string>; modeArgs: string; offline: boolean; rerunOpts: (tier: TierKey, alsoMake: boolean) => RerunOptions; ide: Settings["ide"] }) {
+  const [filter, setFilter] = useState<TestFilter | undefined>();
+  const failures = failuresByTier(run.tiers, TIER_KEYS);
+  return (
+    <>
+      {failures.length > 0 && <RerunFailedBar failures={failures} tierPaths={tierPaths} optsFor={rerunOpts} />}
+      <TestTierBars tiers={run.tiers} tierKeys={TIER_KEYS} tierLabels={tierLabels} tierPaths={tierPaths} onFilter={setFilter} />
+      <TestModuleBars tiers={run.tiers} tierKeys={TIER_KEYS} tierLabels={tierLabels} onFilter={setFilter} />
+      <SlowestTests tiers={run.tiers} tierKeys={TIER_KEYS} tierLabels={tierLabels} />
+      <TestDigest
+        tiers={run.tiers}
+        tierKeys={TIER_KEYS}
+        tierLabels={tierLabels}
+        tierPaths={tierPaths}
+        modeArgs={modeArgs}
+        offline={offline}
+        ide={ide}
+        filter={filter}
+        onClearFilter={() => setFilter(undefined)}
+      />
+    </>
   );
 }
 
@@ -429,7 +459,7 @@ function RunDetail({ run, allRuns, settings, onBack, onRerun, busy, onDeleted }:
         <span className="text-xs tabular-nums">{new Date(run.startedAt).toLocaleString()}</span>
         <span className="text-xs font-semibold tracking-wider uppercase">{run.profile || "-"}</span>
         <span className="text-muted-foreground text-xs">
-          {modeText(settings, run.mode)} · {selectionText(run.selection)} · {formatDuration(runDuration(run))}
+          {modeText(settings, run.mode, run.kind)} · {selectionText(run.selection)} · {formatDuration(runDuration(run))}
         </span>
         {run.javaVersion && (
           <span className="text-muted-foreground flex items-center gap-1 font-mono text-xs">
@@ -440,6 +470,7 @@ function RunDetail({ run, allRuns, settings, onBack, onRerun, busy, onDeleted }:
           <Button size="sm" variant="outline" disabled={busy} title={busy ? "A run is in progress" : undefined} onClick={() => setActionError(onRerun(run) ?? "")}>
             <RotateCcw /> Rerun same
           </Button>
+          <ExportZipButton run={run} />
           <Button size="sm" variant="destructive" onClick={() => setConfirmDelete(true)}>
             <Trash2 /> Delete
           </Button>
@@ -465,7 +496,23 @@ function RunDetail({ run, allRuns, settings, onBack, onRerun, busy, onDeleted }:
         </div>
       )}
       <ModuleTimes run={run} allRuns={allRuns} tierLabels={tierLabels} />
-      <TestDigest tiers={run.tiers} tierKeys={TIER_KEYS} tierLabels={tierLabels} tierPaths={tierPaths} modeArgs={modeArgs} offline={settings.offline} />
+      <RunTestResults
+        key={run.dir}
+        run={run}
+        tierLabels={tierLabels}
+        tierPaths={tierPaths}
+        modeArgs={modeArgs}
+        offline={settings.offline}
+        ide={settings.ide}
+        rerunOpts={(tier, alsoMake) => ({
+          alsoMake,
+          offline: settings.offline,
+          buildBase: settings.buildBase,
+          modeArgs,
+          itArgs: itModeArgs(settings.buildModes),
+          extraArgs: profile?.tiers[tier].extraArgs ?? "",
+        })}
+      />
       {store ? (
         <LogViewer
           store={store}

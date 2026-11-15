@@ -4,7 +4,7 @@ import { homeDir } from "@tauri-apps/api/path";
 import { readGitInfo, type GitInfo } from "./git";
 import { readTierPom, type TierPom } from "./pom";
 import { selectedTiers, type TierSelection } from "./runner";
-import { TIER_KEYS, getActiveProfile, tierPath, tierRole, type Settings, type TierKey } from "./settings";
+import { TIER_KEYS, getActiveProfile, tierPath, tierRole, type Profile, type Settings, type TierKey } from "./settings";
 import { evaluateVersions, type InstalledParent, type VersionIssue } from "./versions";
 
 export interface CheckReport {
@@ -43,8 +43,7 @@ async function mtimeOf(path: string): Promise<number | undefined> {
 }
 
 /** Root POMs of the active profile's tiers (properties flow from the lower tier up), whether or not the version check is on. */
-export async function readTierPoms(settings: Settings) {
-  const profile = getActiveProfile(settings);
+export async function readTierPoms(settings: Settings, profile: Profile = getActiveProfile(settings)) {
   const vc = profile.versionCheck;
   const poms: Partial<Record<TierKey, TierPom>> = {};
   const errors: Partial<Record<TierKey, string>> = {};

@@ -32,6 +32,8 @@ export interface RunMeta {
   argsOverride?: Partial<Record<TierKey, string[]>>;
   /** Id of the release this run is a step of (History groups it under the release row). */
   release?: string;
+  /** "failed-rerun": the run only re-ran earlier failed tests. */
+  kind?: "failed-rerun";
   startedAt: number;
 }
 
@@ -124,6 +126,7 @@ export class RunRecorder {
           failures: digest.failures,
           errors: digest.errors,
           skipped: digest.skipped,
+          modules: digest.modules,
           failed: digest.failed.map((f) => ({
             id: `${f.className}#${f.method}`,
             module: f.module,

@@ -13,6 +13,8 @@ interface Props {
   settings: Settings;
   onSave: (patch: Partial<Settings>) => Promise<void>;
   /** Group (and optionally section) to show (from the command palette); a new `n` navigates again. */
+  /** A build or release is live (destructive data actions are disabled). */
+  busy?: boolean;
   tabRequest?: { tab: string; section?: string; n: number };
 }
 
@@ -22,7 +24,7 @@ let lastScope = DEFAULTS_SCOPE;
 let handledRequest = 0;
 
 /** Edits a draft copy of the settings; nothing is stored until Save. */
-export function SettingsPage({ settings, onSave, tabRequest }: Props) {
+export function SettingsPage({ settings, onSave, tabRequest, busy = false }: Props) {
   const [group, setGroup] = useState(lastGroup);
   const [section, setSection] = useState(() => SETTINGS_GROUPS.find((g) => g.id === lastGroup)?.sections[0].id ?? "");
   // A pending scroll: a section id, or "" for the top of the group.
@@ -156,6 +158,7 @@ export function SettingsPage({ settings, onSave, tabRequest }: Props) {
         ramGb: draft.ramGb,
         jira: draft.jira,
         git: draft.git,
+        ide: draft.ide,
       });
       setSaved(true);
     } catch (e) {
@@ -165,7 +168,7 @@ export function SettingsPage({ settings, onSave, tabRequest }: Props) {
 
   const ctx: SettingsCtx = {
     draft, edit, setJdk, setProfile, checks, validate, removeJdk, removeProfile,
-    scope, setScope, rec, eff, setField, resetField, addWorkspace, openWizard: () => setWizard(true),
+    busy, scope, setScope, rec, eff, setField, resetField, addWorkspace, openWizard: () => setWizard(true),
   };
   const sectionLabel = current.sections.find((s) => s.id === section)?.label;
 

@@ -14,12 +14,41 @@ export interface FailedTest {
   source: "surefire" | "failsafe";
 }
 
+/** Test counts of one Maven module (surefire and failsafe reports merged). Passed = tests - failures - errors - skipped. */
+export interface ModuleStat {
+  /** Module folder relative to the tier folder (empty for the tier root). */
+  module: string;
+  tests: number;
+  failures: number;
+  errors: number;
+  skipped: number;
+  timeMs?: number;
+}
+
+/** One slow testcase (the slowest ones per tier are stored in run.json). */
+export interface SlowTest {
+  module: string;
+  className: string;
+  method: string;
+  timeMs: number;
+  status: "passed" | "failed" | "skipped";
+}
+
+/** Testcases kept per tier in the digest. */
+export const MAX_SLOWEST = 50;
+
 export interface ReportDigest {
   tests: number;
   failures: number;
   errors: number;
   skipped: number;
   failed: FailedTest[];
+  /** Per-module breakdown; absent in digests of runs saved before it existed. */
+  modules?: ModuleStat[];
+  /** Slowest testcases (top MAX_SLOWEST, slowest first); absent in digests of runs saved before it existed. */
+  slowest?: SlowTest[];
+  /** Sum of the testcase times (only while parsing; not stored). */
+  timeMs?: number;
 }
 
 const REPORT_DIRS = ["surefire-reports", "failsafe-reports"] as const;
@@ -59,6 +88,8 @@ export function parseReportXml(xml: string, module: string, source: FailedTest["
   if (doc.querySelector("parsererror")) return digest;
   for (const tc of Array.from(doc.getElementsByTagName("testcase"))) {
     digest.tests++;
+    const t = parseFloat(tc.getAttribute("time") ?? "");
+    if (Number.isFinite(t)) digest.timeMs = (digest.timeMs ?? 0) + Math.round(t * 1000);
     if (tc.getElementsByTagName("skipped").length) digest.skipped++;
     for (const kind of ["failure", "error"] as const) {
       const el = tc.getElementsByTagName(kind)[0];
@@ -82,6 +113,8 @@ export function parseReportXml(xml: string, module: string, source: FailedTest["
 /** Read every TEST-*.xml under a tier folder and merge into one digest. */
 export async function collectTierDigest(tierDir: string): Promise<ReportDigest> {
   const total: ReportDigest = { tests: 0, failures: 0, errors: 0, skipped: 0, failed: [] };
+  const byModule = new Map<string, ModuleStat>();
+  const slow: SlowTest[] = [];
   const sep = tierDir.includes("/") && !tierDir.includes("\\") ? "/" : "\\";
   for (const { dir, module, source } of await findReportDirs(tierDir)) {
     const files = (await readDir(dir).catch(() => [])).filter((f) => /^TEST-.*\.xml$/.test(f.name));
@@ -93,11 +126,21 @@ export async function collectTierDigest(tierDir: string): Promise<ReportDigest> 
         total.errors += d.errors;
         total.skipped += d.skipped;
         total.failed.push(...d.failed);
+        for (const x of d.slowest ?? []) slow.push(x);
+        const m = byModule.get(module) ?? { module, tests: 0, failures: 0, errors: 0, skipped: 0 };
+        m.tests += d.tests;
+        m.failures += d.failures;
+        m.errors += d.errors;
+        m.skipped += d.skipped;
+        if (d.timeMs !== undefined) m.timeMs = (m.timeMs ?? 0) + d.timeMs;
+        byModule.set(module, m);
       } catch {
         // Unreadable report: ignore, the log still has the details.
       }
     }
   }
+  total.slowest = slow.sort((a, b) => b.timeMs - a.timeMs).slice(0, MAX_SLOWEST);
+  total.modules = [...byModule.values()].filter((m) => m.tests > 0);
   return total;
 }
 

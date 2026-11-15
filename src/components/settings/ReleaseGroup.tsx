@@ -1,12 +1,58 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { listLocalBranches } from "@/lib/git";
 import { resolveDestination } from "@/lib/release";
 import { EVIDENCE_FORMATS, TIER_KEYS, defaultRelease, tierRole, type EvidenceFormat, type ReleaseStep, type TierKey } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 import { Field, FileInput, Overridable, PathInput, SectionHead, useSettingsCtx, type SettingsGroupDef } from "./shared";
+
+const BRANCH_PREF = /^(main|master|develop|development|release)/i;
+
+/** Local branches of a tier folder (read-only git), the usual main-branch names first. */
+function useLocalBranches(path: string): string[] {
+  const [list, setList] = useState<string[]>([]);
+  useEffect(() => {
+    let alive = true;
+    setList([]);
+    if (!path.trim()) return;
+    void listLocalBranches(path).then(
+      (l) => alive && setList([...l.filter((b) => BRANCH_PREF.test(b)), ...l.filter((b) => !BRANCH_PREF.test(b))]),
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [path]);
+  return list;
+}
+
+/** Main branch field: free text plus a dropdown of the tier folder's local branches (when the workspace has a folder). */
+function MainBranchInput({ tier, value, onChange }: { tier: TierKey; value: string; onChange: (v: string) => void }) {
+  const { rec } = useSettingsCtx();
+  const branches = useLocalBranches(rec?.tiers[tier].path ?? "");
+  return (
+    <div className="flex items-center gap-1.5">
+      <Input value={value} onChange={(e) => onChange(e.target.value)} className="font-mono text-xs" placeholder="development" />
+      {branches.length > 0 && (
+        <Select value="" onValueChange={onChange}>
+          <SelectTrigger className="w-24 shrink-0 text-xs" aria-label={`${tierRole(tier)} local branches`}>
+            <SelectValue placeholder="Branches" />
+          </SelectTrigger>
+          <SelectContent>
+            {branches.map((b) => (
+              <SelectItem key={b} value={b} className="font-mono text-xs">
+                {b}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+    </div>
+  );
+}
 
 /** Heading of a card: the workspace in scope, or the defaults. */
 function ScopeHead({ suffix, children }: { suffix: string; children?: ReactNode }) {
@@ -260,7 +306,7 @@ export const releaseGroup: SettingsGroupDef = {
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               {TIER_KEYS.map((k) => (
                 <Overridable<string> key={k} path={`release.mainBranch.${k}`} label={`${tierRole(k)} main release branch`}>
-                  {(v, set) => <Input value={v} onChange={(e) => set(e.target.value)} className="font-mono text-xs" placeholder="development" />}
+                  {(v, set) => <MainBranchInput tier={k} value={v} onChange={set} />}
                 </Overridable>
               ))}
             </div>

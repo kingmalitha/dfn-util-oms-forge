@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { readTextFile } from "@tauri-apps/plugin-fs";
 import { Play } from "lucide-react";
 import { LogViewer } from "@/components/LogViewer";
-import { TestDigest } from "@/components/TestDigest";
+import { SlowestTests, TestModuleBars, TestTierBars } from "@/components/TestCharts";
+import { TestDigest, type TestFilter } from "@/components/TestDigest";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -10,7 +11,7 @@ import { readModules } from "@/lib/pom";
 import { findTestClasses, type TestTarget } from "@/lib/reports";
 import type { LogStore } from "@/lib/logstore";
 import type { TierResult } from "@/lib/runner";
-import type { TierKey } from "@/lib/settings";
+import type { IdeConfig, TierKey } from "@/lib/settings";
 
 /** Most test classes listed in the "Test classes" panel (the filter narrows within them). */
 const LIST_CAP = 200;
@@ -29,6 +30,10 @@ interface Props {
   onRunTest: (tier: TierKey, test: TestTarget) => void;
   /** A run is going: starting tests is disabled. */
   busy: boolean;
+  /** IDE for "Open" on failed tests. */
+  ide?: IdeConfig;
+  /** "Re-run failed" bar and its result, shown above the failed tests. */
+  rerun?: ReactNode;
 }
 
 /** Modules of a tier, read from its root pom.xml once a tier folder is set. */
@@ -272,11 +277,16 @@ function TestClassesPanel({ tierKeys, tierLabels, tierPaths, onRunTest, busy }: 
 }
 
 /** Tests page: failed tests of the latest run, run-a-test form, class browser and the shared live log. */
-export function TestsPage({ store, tiers, tierKeys, tierLabels, tierPaths, modeArgs, offline, tierExtraArgs, onRunTest, busy }: Props) {
+export function TestsPage({ store, tiers, tierKeys, tierLabels, tierPaths, modeArgs, offline, tierExtraArgs, onRunTest, busy, ide, rerun }: Props) {
+  const [filter, setFilter] = useState<TestFilter | undefined>();
   return (
     <>
+      <TestTierBars tiers={tiers} tierKeys={tierKeys} tierLabels={tierLabels} tierPaths={tierPaths} onFilter={setFilter} />
+      <TestModuleBars tiers={tiers} tierKeys={tierKeys} tierLabels={tierLabels} onFilter={setFilter} />
+      <SlowestTests tiers={tiers} tierKeys={tierKeys} tierLabels={tierLabels} />
       <section aria-label="Failed tests panel" className="bg-card flex shrink-0 flex-col gap-3 border p-5">
         <h2 className="panel-title">Failed tests</h2>
+        {rerun}
         <TestDigest
           tiers={tiers}
           tierKeys={tierKeys}
@@ -287,7 +297,10 @@ export function TestsPage({ store, tiers, tierKeys, tierLabels, tierPaths, modeA
           tierExtraArgs={tierExtraArgs}
           onRunTest={onRunTest}
           busy={busy}
+          ide={ide}
           emptyText="No failed tests in the latest run."
+          filter={filter}
+          onClearFilter={() => setFilter(undefined)}
           className="max-h-72 border-0 p-0"
         />
       </section>

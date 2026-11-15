@@ -1,6 +1,6 @@
 /** Standalone release note drafts (no release run): persisted under <appData>/notes/<id>/note.json. */
 import { appDataDir, join } from "@tauri-apps/api/path";
-import { exists, mkdir, readDir, readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
+import { exists, mkdir, readDir, readTextFile, remove, writeTextFile } from "@tauri-apps/plugin-fs";
 import type { NoteRange } from "./release";
 import { safeName } from "./release";
 import type { TicketRow, UnparsedCommit } from "./releaseNote";
@@ -65,4 +65,11 @@ export async function listNoteDrafts(cap = 100): Promise<NoteDraft[]> {
     }
   }
   return out.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, cap);
+}
+
+/** Delete one saved draft: only the folder <appData>\notes\<id>\ (the id must be a plain folder name). A note already written to its output folder stays. */
+export async function deleteNoteDraft(d: Pick<NoteDraft, "id">): Promise<void> {
+  if (!d.id || /[\/]|^\.+$/.test(d.id)) throw new Error("Refused: invalid draft id");
+  const dir = await join(await notesRoot(), d.id);
+  if (await exists(dir)) await remove(dir, { recursive: true });
 }

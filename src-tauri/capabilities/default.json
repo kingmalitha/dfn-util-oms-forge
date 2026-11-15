@@ -18,6 +18,7 @@
     "core:window:allow-set-focus",
     "core:webview:allow-create-webview-window",
     "dialog:allow-open",
+    "dialog:allow-save",
     "notification:default",
     "store:default",
     {
@@ -297,6 +298,36 @@
             "--format=%H%x1f%cI%x1f%s",
             "-n",
             "20"
+          ]
+        },
+        {
+          "name": "ide-code-version",
+          "cmd": "code.cmd",
+          "args": [
+            "--version"
+          ]
+        },
+        {
+          "name": "ide-code",
+          "cmd": "code.cmd",
+          "args": [
+            "-g",
+            {
+              "validator": "^[A-Za-z]:\\\\[^\"<>|?*&%^]+\\.java:[0-9]+$"
+            }
+          ]
+        },
+        {
+          "name": "ide-idea",
+          "cmd": "idea64.exe",
+          "args": [
+            "--line",
+            {
+              "validator": "^[0-9]+$"
+            },
+            {
+              "validator": "^[A-Za-z]:\\\\[^\"<>|?*&%^]+\\.java$"
+            }
           ]
         }
       ]

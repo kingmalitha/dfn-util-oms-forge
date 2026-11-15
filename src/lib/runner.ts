@@ -54,8 +54,10 @@ export interface RunOptions {
   modules?: Partial<Record<TierKey, string[]>>;
   /** With modules: also make the upstream modules (`-am`). Default on. */
   alsoMake?: boolean;
-  /** Exact Maven arguments per tier (single test runs); replaces the mode, scope and extra args. */
+  /** Exact Maven arguments per tier (test runs); replaces the mode, scope and extra args. Tiers without an entry are skipped. */
   argsOverride?: Partial<Record<TierKey, string[]>>;
+  /** Marks a run that only re-runs earlier failed tests (all failing tiers run even if one fails). */
+  kind?: "failed-rerun";
   /** Run folder; when set, crash files are collected into <runDir>/crash. */
   runDir?: string;
   /** Called whenever a tier's result changes (status, duration, reason). */
@@ -174,7 +176,7 @@ export class BuildRun {
 
     let failed = false;
     for (const tier of selected) {
-      if (this.cancelled || (failed && !settings.continueOnFailure)) {
+      if (this.cancelled || (failed && !settings.continueOnFailure && opts.kind !== "failed-rerun") || (opts.argsOverride && !opts.argsOverride[tier])) {
         this.update(tier, { status: "skipped" });
         continue;
       }

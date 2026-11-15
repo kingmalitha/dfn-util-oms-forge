@@ -1,5 +1,6 @@
 import { load, type Store } from "@tauri-apps/plugin-store";
 import { DEFAULT_GIT_BLOCKED, GIT_ACTION_IDS, setGitBlocked } from "./gitCommands";
+import { detectIdeKind } from "./ide";
 
 /** Tier roles in build order. A tier must be installed before the one after it. */
 export const TIER_KEYS = ["core", "country", "custom"] as const;
@@ -196,6 +197,14 @@ export interface JiraConfig {
 export type NotifyStyle = "themed" | "windows" | "off";
 export const NOTIFY_STYLES: NotifyStyle[] = ["themed", "windows", "off"];
 
+export type IdeKind = "vscode" | "idea" | "none";
+export const IDE_KINDS: IdeKind[] = ["vscode", "idea", "none"];
+/** IDE used by "Open in IDE" on failed tests. It is launched by its name on PATH (the shell scope cannot take a typed path); `path` is kept for later use. */
+export interface IdeConfig {
+  kind: IdeKind;
+  path?: string;
+}
+
 export interface Settings {
   /** Shared defaults of every workspace; a workspace overrides single fields in `profiles[].overrides`. */
   defaults: ProfileDefaults;
@@ -235,6 +244,8 @@ export interface Settings {
   git: { blocked: string[] };
   /** MCP: HTTP server in the app (localhost `port`), auto-approve for Claude's build requests, and the stdio fallback's path (empty: derived from the dev location). */
   mcp: { enabled: boolean; port: number; autoApprove: boolean; serverPath: string };
+  /** IDE for "Open in IDE" (VS Code or IntelliJ, started from PATH). */
+  ide: IdeConfig;
   /** Integrations switched on/off by id. A missing id means on. MCP is not here: its switch is mcp.enabled. */
   integrations: { enabled: Record<string, boolean> };
 }
@@ -337,6 +348,8 @@ export const DEFAULT_SETTINGS: Settings = {
   git: { blocked: DEFAULT_GIT_BLOCKED },
   mcp: { enabled: false, port: 47821, autoApprove: false, serverPath: "" },
   integrations: { enabled: {} },
+  // Replaced by detection (VS Code on PATH) the first time settings load without an ide value.
+  ide: { kind: "none" },
 };
 
 const STORE_FILE = "settings.json";
@@ -594,6 +607,11 @@ export function normalizeSettings(raw: StoredSettings | undefined): Settings {
       autoApprove: typeof raw.mcp?.autoApprove === "boolean" ? raw.mcp.autoApprove : d.mcp.autoApprove,
       serverPath: typeof raw.mcp?.serverPath === "string" ? raw.mcp.serverPath : d.mcp.serverPath,
     },
+    // Migration: settings stored before "Open in IDE" get none here; loadSettings then detects VS Code.
+    ide: {
+      kind: IDE_KINDS.includes(raw.ide?.kind as IdeKind) ? (raw.ide!.kind as IdeKind) : d.ide.kind,
+      ...(typeof raw.ide?.path === "string" && raw.ide.path ? { path: raw.ide.path } : {}),
+    },
     // Migration: settings stored before integration switches have none (all on); only boolean values are kept, and mcp lives in mcp.enabled.
     integrations: {
       enabled: Object.fromEntries(
@@ -618,6 +636,7 @@ export async function loadSettings(): Promise<Settings> {
   const store = await getStore();
   const raw = await store.get<StoredSettings>(KEY);
   const settings = normalizeSettings(raw);
+  if (!raw?.ide) settings.ide = { kind: await detectIdeKind() };
   setGitBlocked(settings.git.blocked);
   if (!raw || JSON.stringify(raw) !== JSON.stringify(settings)) await saveSettings(settings);
   return settings;

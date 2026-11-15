@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ArrowLeft, ArrowRight, Check, CircleAlert, FileText, Loader2, Pencil, RefreshCw, RotateCcw, Rocket } from "lucide-react";
+import { Stepper } from "@/components/Stepper";
 import { StatusBadge } from "@/components/status";
 import { formatDuration } from "@/components/TierCard";
 import { Button } from "@/components/ui/button";
@@ -324,38 +325,14 @@ export function CreateRelease({ settings, rel, running, store, tierKeys, tierLab
         <h1 className="panel-title">Create release</h1>
       </div>
 
-      <ol className="bg-card flex items-center border px-5 py-3" aria-label="Release steps">
-        {STEPS.map((name, i) => {
-          const active = i === step;
-          const done = i < step;
-          const ok = canGo(i);
-          const bad = i === 1 && active && !!preflight?.blocking;
-          return (
-            <li key={name} className="flex items-center last:flex-none sm:flex-1 last:sm:flex-none">
-              <button
-                type="button"
-                disabled={!ok || active}
-                aria-current={active ? "step" : undefined}
-                onClick={() => setStep(i)}
-                className={cn("flex items-center gap-2 text-left disabled:cursor-default", !ok && !active && "opacity-40")}
-              >
-                <span
-                  className={cn(
-                    "flex size-7 shrink-0 items-center justify-center border text-xs font-semibold tabular-nums",
-                    active && "bg-foreground text-background border-foreground",
-                    !active && done && "border-foreground/60",
-                    bad && "border-danger text-danger bg-transparent",
-                  )}
-                >
-                  {done && !active ? <Check className="size-3.5" /> : i + 1}
-                </span>
-                <span className={cn("text-[10px] font-semibold tracking-widest uppercase", active ? "text-foreground" : "text-muted-foreground")}>{name}</span>
-              </button>
-              {i < STEPS.length - 1 && <span className={cn("mx-3 hidden h-px flex-1 sm:block", i < reached ? "bg-foreground/60" : "bg-border")} aria-hidden />}
-            </li>
-          );
-        })}
-      </ol>
+      <Stepper
+        label="Release steps"
+        steps={STEPS.map((name, i) => ({ label: name, enabled: canGo(i), bad: i === 1 && i === step && !!preflight?.blocking }))}
+        step={step}
+        onStep={setStep}
+        reached={reached}
+      />
+
 
       {step === 0 && (
       <>

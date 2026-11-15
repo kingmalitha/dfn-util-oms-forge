@@ -33,7 +33,7 @@ interface Props {
   lastMs?: number;
 }
 
-export function TierCard({ label, path, role, selected, result, git, now, lastMs }: Props) {
+export function TierCard({ label, path, role, selected, result, git, now }: Props) {
   const status = result?.status ?? "idle";
   const tone = STATUS_TONE[status];
   const duration = status === "running" && result?.startedAt ? now - result.startedAt : result?.durationMs;
@@ -65,14 +65,12 @@ export function TierCard({ label, path, role, selected, result, git, now, lastMs
           <span className="text-muted-foreground min-w-14 text-xs tabular-nums">· {elapsed || "—"}</span>
         </div>
       </div>
-      <div className="text-muted-foreground mt-1 min-h-4 text-xs tabular-nums" title="Duration of the last passed run with this command">
-        last {lastMs !== undefined ? formatDuration(lastMs) : "—"}
-      </div>
       <div className="mt-2 flex items-center gap-1">
         <PathText path={path} className="flex-1" />
         <CopyButton text={path} label="Copy folder path" />
       </div>
       <GitLine git={git} />
+      {/* Reserved line for the failure reason / VM crash, so the card does not jump. */}
       <div className="mt-2 flex min-h-4 items-center gap-2 text-xs">
         {result?.crashed && <span className="text-warning shrink-0">VM crash</span>}
         {result?.reason && status === "failed" && (

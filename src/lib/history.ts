@@ -2,6 +2,7 @@ import { appDataDir, join } from "@tauri-apps/api/path";
 import { exists, readDir, readTextFile, remove } from "@tauri-apps/plugin-fs";
 import { LogStore } from "./logstore";
 import type { BuildMode } from "./maven";
+import type { ModuleStat, SlowTest } from "./reports";
 import type { RunResult, TierResult, TierSelection } from "./runner";
 import { TIER_KEYS, type TierKey } from "./settings";
 
@@ -26,6 +27,8 @@ export interface RunRecord {
   argsOverride?: Partial<Record<TierKey, string[]>>;
   /** Id of the release this run is a step of. */
   release?: string;
+  /** "failed-rerun": the run only re-ran earlier failed tests. */
+  kind?: "failed-rerun";
   startedAt: number;
   endedAt?: number;
   status: HistoryStatus;
@@ -39,6 +42,8 @@ interface StoredDigest {
   failures: number;
   errors: number;
   skipped: number;
+  modules?: ModuleStat[];
+  slowest?: SlowTest[];
   failed?: { id: string; module?: string; kind?: "failure" | "error"; source?: "surefire" | "failsafe" }[];
 }
 
@@ -56,6 +61,16 @@ function toTier(raw: Omit<TierResult, "digest"> & { digest?: StoredDigest }): Ti
       failures: d.failures ?? 0,
       errors: d.errors ?? 0,
       skipped: d.skipped ?? 0,
+      modules: Array.isArray(d.modules)
+        ? d.modules
+            .filter((m) => m && typeof m.module === "string" && typeof m.tests === "number")
+            .map((m) => ({ module: m.module, tests: m.tests, failures: m.failures ?? 0, errors: m.errors ?? 0, skipped: m.skipped ?? 0, timeMs: m.timeMs }))
+        : undefined,
+      slowest: Array.isArray(d.slowest)
+        ? d.slowest
+            .filter((x) => x && typeof x.className === "string" && typeof x.timeMs === "number")
+            .map((x) => ({ module: x.module ?? "", className: x.className, method: x.method ?? "", timeMs: x.timeMs, status: x.status === "failed" || x.status === "skipped" ? x.status : ("passed" as const) }))
+        : undefined,
       failed: (d.failed ?? []).map((f) => {
         const i = f.id.lastIndexOf("#");
         return {
@@ -106,6 +121,7 @@ async function readRun(root: string, name: string, liveDir: string): Promise<Run
       alsoMake: typeof j.alsoMake === "boolean" ? j.alsoMake : undefined,
       argsOverride: tierRecord<string[]>(j.argsOverride, (v) => Array.isArray(v) && v.every((m) => typeof m === "string")),
       release: typeof j.release === "string" ? j.release : undefined,
+      kind: j.kind === "failed-rerun" ? "failed-rerun" : undefined,
       startedAt: j.startedAt,
       endedAt: typeof j.endedAt === "number" ? j.endedAt : undefined,
       status,
@@ -192,4 +208,10 @@ export async function pruneRuns(keep: number, liveDir: string): Promise<void> {
     if (dir === liveDir) continue;
     await remove(dir, { recursive: true }).catch((e) => console.error("prune failed", dir, e));
   }
+}
+
+/** One saved run by its folder (for export); null when run.json is missing or unreadable. */
+export async function loadRun(dir: string): Promise<RunRecord | null> {
+  const name = dir.replace(/[\/]+$/, "").split(/[\/]/).pop() ?? "";
+  return readRun(await runsDir(), name, dir);
 }

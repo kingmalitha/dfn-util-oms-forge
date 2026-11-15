@@ -4,10 +4,14 @@ import { AlertCircle, ArrowRight, Blocks, Bot, ChevronRight, Coffee, Copy, Flask
 import { TitleBar } from "@/components/TitleBar";
 import { TierCard } from "@/components/TierCard";
 import { RunControls } from "@/components/RunControls";
-import { SmartBuildPanel } from "@/components/SmartBuildPanel";
 import { LogViewer } from "@/components/LogViewer";
+import { Stepper } from "@/components/Stepper";
+import { TestDigest, type TestFilter } from "@/components/TestDigest";
+import { hasTestData, SlowestTests, TestModuleBars, TestTierBars } from "@/components/TestCharts";
 import { TestsPage } from "@/components/TestsPage";
 import { Sidebar, type Page } from "@/components/Sidebar";
+import { ExportZipButton } from "@/components/ExportZipButton";
+import { RerunFailedBar, RerunOutcomes, StaleUpstreamDialog } from "@/components/RerunFailed";
 import { SettingsPage } from "@/components/SettingsPage";
 import { SETTINGS_GROUPS } from "@/components/settings/registry";
 import { HistoryPage } from "@/components/HistoryPage";
@@ -31,6 +35,7 @@ import { useRelease } from "@/lib/useRelease";
 import { useMcpServer } from "@/lib/mcp/useMcpServer";
 import type { ToolHost } from "@/lib/mcp/tools";
 import { testArgs, type TestTarget } from "@/lib/reports";
+import { checkUpstream, collectOutcomes, failuresByTier, itModeArgs, rerunTierArgs, type RerunOptions, type RerunOutcome, type TierFailures, type UpstreamCheck } from "@/lib/rerunFailed";
 import { lastTierDuration, listRuns, type RunRecord } from "@/lib/history";
 import { selectedTiers, type TierSelection } from "@/lib/runner";
 import { reportHasProblems } from "@/lib/versionCheck";
@@ -57,6 +62,10 @@ function App() {
   const [alsoMake, setAlsoMake] = useState(true);
   // The run waiting behind the pre-run popup ("Run anyway").
   const [pendingStart, setPendingStart] = useState<StartOptions | null>(null);
+  // A re-run of failed tests waiting behind the pre-run popup, and the upstream-changed dialog of one.
+  const pendingThunk = useRef<(() => void) | null>(null);
+  const [stalePlan, setStalePlan] = useState<{ failures: TierFailures[]; alsoMake: boolean; check: UpstreamCheck } | null>(null);
+  const [rerunOutcomes, setRerunOutcomes] = useState<RerunOutcome[]>([]);
   const [pastRuns, setPastRuns] = useState<RunRecord[]>([]);
   const [page, setPage] = useState<Page>("build");
   // A request to open one integration's detail (palette "Go to MCP"); cleared by any other navigation.
@@ -71,11 +80,44 @@ function App() {
   const [closing, setClosing] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
+  const [confirmReload, setConfirmReload] = useState(false);
+  // Ctrl+R / F5 reload the webview; while a build or release is live, ask first (a reload orphans the Maven process).
+  const busyRef = useRef(false);
+  busyRef.current = b.running || rel.live;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const reload = e.key === "F5" || ((e.ctrlKey || e.metaKey) && (e.key === "r" || e.key === "R"));
+      if (!reload || !busyRef.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setConfirmReload(true);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
   const [settingsTab, setSettingsTab] = useState<{ tab: string; section?: string; n: number } | undefined>();
   // A "Rerun same" waiting for the dashboard state (profile, mode, selection) to apply.
   const [pendingRerun, setPendingRerun] = useState<{ profileId: string; mode: BuildMode; selection: TierSelection; extra: Partial<StartOptions> } | null>(null);
   const attemptRunRef = useRef<(sel: TierSelection, extra?: Partial<StartOptions>) => Promise<void>>(async () => {});
   const { check, running } = b;
+  // Build page stepper: 0 = BUILD LOG, 1 = RESULT. A run start opens the log; a finished run opens the result.
+  const [buildStep, setBuildStep] = useState(0);
+  const [testFilter, setTestFilter] = useState<TestFilter | undefined>();
+  const wasRunning = useRef(false);
+  const resultReady = !!b.result || !!b.error;
+  useEffect(() => {
+    if (running) {
+      setBuildStep(0);
+      setTestFilter(undefined);
+    } else if (wasRunning.current && resultReady) setBuildStep(1);
+    wasRunning.current = running;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running]);
+  // Log actions need the log mounted and visible: switch to BUILD LOG, then dispatch.
+  const logAction = (a: Parameters<typeof dispatchLogAction>[0]) => {
+    setBuildStep(0);
+    setTimeout(() => dispatchLogAction(a), 50);
+  };
   const selKey = JSON.stringify(selection);
   const runningRef = useRef(running);
   runningRef.current = running;
@@ -241,6 +283,60 @@ function App() {
       argsOverride: { [tier]: testArgs(t, modeArgs, b.settings!.offline, profile.tiers[tier].extraArgs) },
     });
   };
+
+  // Re-run only the failed tests of the latest run: one command per tier with failures (see lib/rerunFailed.ts).
+  const rerunOptsFor = (tier: TierKey, alsoMake: boolean): RerunOptions => ({
+    alsoMake,
+    offline: b.settings!.offline,
+    buildBase: b.settings!.buildBase,
+    modeArgs: rerunModeArgs,
+    itArgs: itModeArgs(modes),
+    extraArgs: profile.tiers[tier].extraArgs,
+  });
+  const failures = failuresByTier(b.tiers, b.tierKeys);
+  const executeRerun = async (fs: TierFailures[], alsoMake: boolean, buildTiers: TierKey[]) => {
+    const optsFor = rerunOptsFor;
+    const customArgs = rerunModeArgs;
+    const gateSel: TierSelection = { kind: "from", tier: buildTiers[0] ?? fs[0].tier };
+    const go = async () => {
+      setRerunOutcomes([]);
+      await b.exclusive(async () => {
+        // Build the out-of-date upstream tiers first (normal run of the current mode), stop if one fails.
+        for (const t of buildTiers) {
+          const out = await b.runOne({ ...baseOptions({ kind: "single", tier: t }), modules: {} });
+          if (!out || out.res.status !== "passed") return;
+        }
+        const argsOverride = Object.fromEntries(fs.map((f) => [f.tier, rerunTierArgs(f.tests, optsFor(f.tier, alsoMake))]));
+        const since = Date.now();
+        const out = await b.runOne({ mode: TEST_MODE, customArgs, selection: { kind: "from", tier: fs[0].tier }, argsOverride, kind: "failed-rerun" });
+        if (!out) return;
+        const items: RerunOutcome[] = [];
+        for (const f of fs) items.push(...(await collectOutcomes(tierPaths[f.tier], f.tier, f.tests, since).catch(() => [])));
+        setRerunOutcomes(items);
+      });
+    };
+    const r = await check(gateSel);
+    if (r && reportHasProblems(r)) {
+      pendingThunk.current = () => void go();
+      setDialog("prerun");
+      return;
+    }
+    await go();
+  };
+  const startRerunFailed = async (alsoMake: boolean) => {
+    if (failures.length === 0) return;
+    const runs = await listRuns("", 50).catch(() => []);
+    const chk = await checkUpstream(profile, runs, failures.map((f) => f.tier)).catch(() => ({ stale: [], buildTiers: [] }) as UpstreamCheck);
+    if (chk.stale.length > 0) {
+      setStalePlan({ failures, alsoMake, check: chk });
+      return;
+    }
+    await executeRerun(failures, alsoMake, []);
+  };
+  const rerunBar = failures.length > 0 && (
+    <RerunFailedBar failures={failures} tierPaths={tierPaths} optsFor={rerunOptsFor} onRun={(am) => void startRerunFailed(am)} busy={b.running} />
+  );
+  const rerunResult = <RerunOutcomes outcomes={rerunOutcomes} />;
 
   // History "Rerun same": restore the run's setup on the dashboard; the effect above then starts it.
   const rerun = (run: RunRecord): string | null => {
@@ -420,9 +516,9 @@ function App() {
   }
   if (hasLog) {
     palette.push(
-      { id: "log-max", group: "Log", label: "Toggle maximize log", icon: Maximize2, run: () => dispatchLogAction("toggle-maximize") },
-      { id: "log-error", group: "Log", label: "Jump to first error", icon: AlertCircle, run: () => dispatchLogAction("first-error") },
-      { id: "log-find", group: "Log", label: "Find in log", icon: Search, run: () => dispatchLogAction("focus-search") },
+      { id: "log-max", group: "Log", label: "Toggle maximize log", icon: Maximize2, run: () => logAction("toggle-maximize") },
+      { id: "log-error", group: "Log", label: "Jump to first error", icon: AlertCircle, run: () => logAction("first-error") },
+      { id: "log-find", group: "Log", label: "Find in log", icon: Search, run: () => logAction("focus-search") },
     );
   }
   if (b.runDir) {
@@ -509,7 +605,7 @@ function App() {
         <main className="min-h-0 flex-1 overflow-y-auto">
         <div className={cn("mx-auto flex w-full max-w-[1500px] flex-col gap-4 p-6", page === "history" || page === "settings" ? "h-full" : "min-h-full")}>
         {page === "settings" ? (
-          <SettingsPage key={JSON.stringify(b.settings)} settings={b.settings} onSave={b.updateSettings} tabRequest={settingsTab} />
+          <SettingsPage key={JSON.stringify(b.settings)} settings={b.settings} onSave={b.updateSettings} tabRequest={settingsTab} busy={b.running || rel.live} />
         ) : page === "history" ? (
           <HistoryPage settings={b.settings} liveDir={running ? b.runDir : ""} liveRelease={rel.live ? (rel.record?.id ?? "") : ""} onRerun={rerun} busy={b.running} />
         ) : page === "release" ? (
@@ -550,6 +646,13 @@ function App() {
             tierExtraArgs={tierExtraArgs}
             onRunTest={runTest}
             busy={b.running}
+            ide={b.settings.ide}
+            rerun={
+              <>
+                {rerunBar}
+                {rerunResult}
+              </>
+            }
           />
         ) : (
           <>
@@ -600,16 +703,12 @@ function App() {
               })}
             </div>
 
-            <SmartBuildPanel
+            <RunControls
               profile={profile}
-              running={b.running}
-              onApply={(sel, mods) => {
+              onSmartApply={(sel, mods) => {
                 setSelection(sel);
                 setModuleSel(mods);
               }}
-            />
-
-            <RunControls
               tierKeys={b.tierKeys}
               tierLabels={tierLabels}
               modes={modes}
@@ -637,43 +736,95 @@ function App() {
               onStop={b.cancel}
             />
 
-            {b.error && (
-              <div role="alert" className="bg-card border-danger/30 text-danger border px-4 py-3 text-sm">
-                {b.error}
-              </div>
-            )}
-            {b.result && (
-              <div className="text-muted-foreground flex items-center gap-2 text-xs">
-                <StatusBadge status={b.result.status} />
-                {b.runDir && (
-                  <>
-                    <span>Logs saved to</span>
-                    <span className="min-w-0 truncate font-mono" title={b.runDir}>
-                      {b.runDir}
-                    </span>
-                    <CopyButton text={b.runDir} label="Copy run folder path" />
-                  </>
-                )}
-              </div>
-            )}
+            <Stepper
+              label="Build steps"
+              steps={[
+                { label: "BUILD LOG", enabled: true },
+                {
+                  label: "RESULT",
+                  enabled: resultReady,
+                  dot: b.result ? (b.result.status === "passed" ? "bg-success" : b.result.status === "failed" ? "bg-danger" : "bg-warning") : undefined,
+                },
+              ]}
+              step={buildStep}
+              onStep={setBuildStep}
+              reached={resultReady ? 1 : 0}
+            />
 
-            {testFailures && (
-              <button
-                type="button"
-                onClick={() => setPage("tests")}
-                className="text-danger flex items-center gap-2 self-start text-xs outline-none hover:underline focus-visible:underline"
-              >
-                <span>{failedTestCount > 0 ? `${failedTestCount} failed test${failedTestCount === 1 ? "" : "s"}` : "Forked VM crash"}</span>
-                <span className="text-muted-foreground">·</span>
-                <span className="flex items-center gap-1">
-                  View in Tests <ArrowRight className="size-3.5" />
-                </span>
-              </button>
-            )}
-
-            <div className="flex min-h-72 flex-1 flex-col">
+            <div className={cn("min-h-72 flex-1 flex-col", buildStep === 0 ? "flex" : "hidden")}>
               <LogViewer store={b.store} tierKeys={b.tierKeys} tierLabels={tierLabels} />
             </div>
+
+            {buildStep === 1 && (
+              <div className="flex flex-col gap-4">
+                {!resultReady && (
+                  <div className="bg-card text-muted-foreground border px-5 py-8 text-center text-sm">Run a build to see results</div>
+                )}
+                {b.error && (
+                  <div role="alert" className="bg-card border-danger/30 text-danger border px-4 py-3 text-sm">
+                    {b.error}
+                  </div>
+                )}
+                {b.result && (
+                  <div className="text-muted-foreground flex items-center gap-2 text-xs">
+                    <StatusBadge status={b.result.status} />
+                    {b.runDir && (
+                      <>
+                        <span>Logs saved to</span>
+                        <span className="min-w-0 truncate font-mono" title={b.runDir}>
+                          {b.runDir}
+                        </span>
+                        <CopyButton text={b.runDir} label="Copy run folder path" />
+                        {!b.running && <ExportZipButton dir={b.runDir} />}
+                      </>
+                    )}
+                  </div>
+                )}
+                {testFailures && (
+                  <button
+                    type="button"
+                    onClick={() => setPage("tests")}
+                    className="text-danger flex items-center gap-2 self-start text-xs outline-none hover:underline focus-visible:underline"
+                  >
+                    <span>{failedTestCount > 0 ? `${failedTestCount} failed test${failedTestCount === 1 ? "" : "s"}` : "Forked VM crash"}</span>
+                    <span className="text-muted-foreground">·</span>
+                    <span className="flex items-center gap-1">
+                      View in Tests <ArrowRight className="size-3.5" />
+                    </span>
+                  </button>
+                )}
+                {b.result && hasTestData(b.tiers, b.tierKeys) && (
+                  <>
+                    <TestTierBars tiers={b.tiers} tierKeys={b.tierKeys} tierLabels={tierLabels} tierPaths={tierPaths} onFilter={setTestFilter} />
+                    <TestModuleBars tiers={b.tiers} tierKeys={b.tierKeys} tierLabels={tierLabels} onFilter={setTestFilter} />
+                    <SlowestTests tiers={b.tiers} tierKeys={b.tierKeys} tierLabels={tierLabels} />
+                  </>
+                )}
+                {b.result && (
+                  <section aria-label="Failed tests panel" className="bg-card flex shrink-0 flex-col gap-3 border p-5">
+                    <h2 className="panel-title">Failed tests</h2>
+                    {rerunBar}
+                    <TestDigest
+                      tiers={b.tiers}
+                      tierKeys={b.tierKeys}
+                      tierLabels={tierLabels}
+                      tierPaths={tierPaths}
+                      modeArgs={rerunModeArgs}
+                      offline={b.settings.offline}
+                      tierExtraArgs={tierExtraArgs}
+                      onRunTest={runTest}
+                      busy={b.running}
+                      ide={b.settings.ide}
+                      emptyText="No failed tests in this run."
+                      filter={testFilter}
+                      onClearFilter={() => setTestFilter(undefined)}
+                      className="max-h-72 border-0 p-0"
+                    />
+                  </section>
+                )}
+                {b.result && rerunResult}
+              </div>
+            )}
           </>
         )}
         <VersionDialog
@@ -683,13 +834,34 @@ function App() {
           onCancel={() => {
             setDialog(null);
             setPendingStart(null);
+            pendingThunk.current = null;
           }}
           onRunAnyway={() => {
             setDialog(null);
+            if (pendingThunk.current) {
+              const f = pendingThunk.current;
+              pendingThunk.current = null;
+              f();
+              return;
+            }
             void b.start(pendingStart ?? baseOptions(selection));
             setPendingStart(null);
           }}
           onRunFrom={runFrom}
+        />
+        <StaleUpstreamDialog
+          check={stalePlan?.check ?? null}
+          onCancel={() => setStalePlan(null)}
+          onAnyway={() => {
+            const p = stalePlan;
+            setStalePlan(null);
+            if (p) void executeRerun(p.failures, p.alsoMake, []);
+          }}
+          onBuildFirst={() => {
+            const p = stalePlan;
+            setStalePlan(null);
+            if (p) void executeRerun(p.failures, p.alsoMake, p.check.buildTiers);
+          }}
         />
         <McpApprovalDialog />
         <Dialog open={confirmClose && b.running} onOpenChange={(o) => !closing && setConfirmClose(o)}>
@@ -711,6 +883,35 @@ function App() {
               </Button>
               <Button variant="destructive" disabled={closing} onClick={() => void stopAndClose()}>
                 <Square className="fill-current" /> Stop and close
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+        <Dialog open={confirmReload} onOpenChange={setConfirmReload}>
+          <DialogContent className="max-w-md" showClose={false}>
+            <DialogHeader>
+              <DialogTitle>Reload OMS Forge?</DialogTitle>
+              <DialogDescription>
+                {b.running
+                  ? "A build is running. Reloading loses track of it, so the build is stopped first (Maven process tree killed; remaining tiers skipped)."
+                  : "A release is in progress. Reloading stops the release; it can be resumed later."}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setConfirmReload(false)}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => {
+                  setConfirmReload(false);
+                  void (async () => {
+                    if (b.running) await b.cancel();
+                    window.location.reload();
+                  })();
+                }}
+              >
+                {b.running ? "Stop and reload" : "Reload"}
               </Button>
             </DialogFooter>
           </DialogContent>

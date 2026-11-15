@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RefreshCw, Sparkles } from "lucide-react";
+import { ChevronRight, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { listRuns } from "@/lib/history";
@@ -11,6 +11,8 @@ import { cn } from "@/lib/utils";
 interface Props {
   profile: Profile;
   running: boolean;
+  /** Tiers currently selected in the controls; Apply shows only when the suggestion differs. */
+  currentTiers: readonly TierKey[];
   /** Preselect tiers (and modules per tier when narrowing is on). Never starts a build. */
   onApply: (selection: TierSelection, modules: Partial<Record<TierKey, string[]>>) => void;
 }
@@ -21,13 +23,14 @@ const TONE: Record<TierChange, string> = {
   unknown: "text-muted-foreground",
 };
 
-/** Smart build card: what changed per tier since its last successful build, and an Apply button. */
-export function SmartBuildPanel({ profile, running, onApply }: Props) {
+/** Smart build section (top of the Run controls card): what changed per tier since its last successful build, and an Apply button. */
+export function SmartBuildPanel({ profile, running, currentTiers, onApply }: Props) {
   const [result, setResult] = useState<SmartSuggestion | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [narrow, setNarrow] = useState(false);
   const [applied, setApplied] = useState(false);
+  const [open, setOpen] = useState(false);
   // The profile object is rebuilt on every render; reload only when its name or tier folders change.
   const profileRef = useRef(profile);
   profileRef.current = profile;
@@ -67,20 +70,35 @@ export function SmartBuildPanel({ profile, running, onApply }: Props) {
   };
   const narrowable = !!result && result.buildTiers.some((k) => result.tiers[k].change === "changed" && !result.tiers[k].rootChanged && result.tiers[k].modules.length > 0);
 
+  const summary = result ? (result.buildTiers.length === 0 ? "Nothing changed: no build needed." : `Suggests: ${result.buildTiers.map(tierRole).join(" → ")}`) : loading ? "Checking..." : "";
+  const differs = !!result?.selection && result.buildTiers.length > 0 && result.buildTiers.join() !== currentTiers.join();
+
   return (
-    <div className="bg-card flex flex-col gap-3 border p-5">
+    <div className="flex flex-col gap-2 px-5 py-2">
       <div className="flex items-center gap-3">
-        <h2 className="panel-title flex items-center gap-2">
-          <Sparkles className="size-3.5" /> Smart build
-        </h2>
-        <Button size="sm" variant="outline" className="ml-auto" disabled={loading || running} onClick={() => void refresh()}>
-          <RefreshCw className={cn(loading && "animate-spin")} /> Refresh
-        </Button>
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="panel-title flex shrink-0 items-center gap-2 outline-none">
+          <ChevronRight className={cn("size-3.5 transition-transform", open && "rotate-90")} />
+          Smart build
+        </button>
+        <span className="text-muted-foreground min-w-0 truncate text-xs">
+          {summary}
+          {applied && !differs && " · applied"}
+        </span>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {differs && (
+            <Button size="xs" disabled={running} onClick={apply}>
+              Apply
+            </Button>
+          )}
+          <Button size="icon-xs" variant="outline" aria-label="Refresh" title="Refresh" disabled={loading || running} onClick={() => void refresh()}>
+            <RefreshCw className={cn(loading && "animate-spin")} />
+          </Button>
+        </div>
       </div>
 
       {error && <span className="text-danger text-xs">{error}</span>}
 
-      {result && (
+      {result && open && (
         <div className="grid gap-px md:grid-cols-3">
           {TIER_KEYS.map((k) => {
             const t = result.tiers[k];
@@ -108,25 +126,14 @@ export function SmartBuildPanel({ profile, running, onApply }: Props) {
         </div>
       )}
 
-      {result && (
-        <div className="flex flex-wrap items-center gap-4">
-          <Button size="sm" disabled={running || !result.selection} onClick={apply}>
-            Apply suggestion
-          </Button>
-          <span className="text-muted-foreground text-xs">
-            {result.buildTiers.length === 0
-              ? "Nothing changed: no build needed."
-              : `Suggests: ${result.buildTiers.map(tierRole).join(" → ")}`}
-            {applied && " · applied to the controls below"}
-          </span>
-          <label
-            className="ml-auto flex items-center gap-2"
-            title="Limit a changed tier to its changed modules (-pl, with -am). Modules in the same tier that depend on them are not rebuilt, so leave this off when unsure."
-          >
-            <Switch checked={narrow} disabled={running || !narrowable} onCheckedChange={setNarrow} />
-            <span className="field-label">Also pick changed modules</span>
-          </label>
-        </div>
+      {result && open && (
+        <label
+          className="flex items-center gap-2"
+          title="Limit a changed tier to its changed modules (-pl, with -am). Modules in the same tier that depend on them are not rebuilt, so leave this off when unsure."
+        >
+          <Switch checked={narrow} disabled={running || !narrowable} onCheckedChange={setNarrow} />
+          <span className="field-label">Also pick changed modules</span>
+        </label>
       )}
     </div>
   );

@@ -1,0 +1,312 @@
+# OMS Forge — Implemented work
+
+Moved out of `PLAN.md` on 2026-11-14. This file records what is built. The scope, stack and remaining roadmap are in `PLAN.md`.
+"Awaiting try-out" means `pnpm build` (and `cargo check` where relevant) pass, but the user has not yet exercised it in the app.
+
+## v1 (2026-11-14)
+
+- [x] Tier chain with stop-on-failure and a "continue on failure" toggle
+- [x] Build modes, configurable in Settings → Build commands:
+  - base goals `clean install`
+  - modes: Fast `-DskipTests`, Unit, IT `-PIntegrationTestL1`
+  - an Offline `-o` toggle
+  - Custom args
+  - a live command preview
+  - always `-B`
+- [x] Tier selection: all, from a given tier, or a single tier
+- [x] JDK registry: named JDKs in Settings, each profile picks one, `java -version` is validated, and the header shows a JDK badge
+- [x] Per-tier absolute folder, label and extra args, chosen with folder pickers. Profiles are add/delete/activate.
+- [x] Live log viewer:
+  - virtualized, with batched updates
+  - ERROR/WARN highlighting, search, jump to first error, follow/auto-scroll
+  - per-tier tabs
+  - maximize
+- [x] Raw-byte output decoding, UTF-8 with a cp1252 fallback. A stream error never fails a tier; only the exit code does.
+- [x] Cancel via `taskkill /T /F`
+- [x] Run summary per tier: status, duration, reason, folder path (with copy), and the resolved commands (collapsible)
+- [x] Failed-test digest: surefire/failsafe XML, plus "copy rerun" (`cd /d "<tier>" && mvn -pl X ... -Dtest=C#m`)
+- [x] Crash collector: detects a forked VM crash and copies `hs_err`/`dumpstream`/`dump` files into `runs/<ts>/crash/<tier>/`
+- [x] Run persistence: `runs/<ts>/run.json` (with digest and crash files), `run.log`, and `<tier>.log`
+- [x] Rebrand to OMS Forge, with logo, icons and installers
+
+## App shell and navigation
+
+- [x] VS Code-style icon sidebar (`Sidebar.tsx`) with labels under the icons and an active tile. Pages: **Build** (Ctrl+1), **Tests** (Ctrl+2),
+  **History** (Ctrl+3), **Release** (Ctrl+4), **Notes** (Ctrl+5, "Release notes"), **Artifacts** (Ctrl+6, label "ARTIFACT"), **Apps** (Ctrl+7, formerly Integrations),
+  **Settings** (Ctrl+8, pinned at the bottom). Pages can be switched during a run.
+- [x] One merged top bar: logo cell, WORKSPACE profile dropdown (disabled while running), JDK badge, command palette search button, window controls.
+  The git check is a command palette entry ("GIT check").
+- [x] Badges: a pulsing dot on Build while a run is active; a red dot on Tests when the latest run has failed tests or a VM crash.
+- [x] Only actions that conflict with a run are disabled: starting tests, History "Rerun same", the profile dropdown.
+- [x] **Tests page** (`TestsPage.tsx`):
+  - "Failed tests": the latest run's digest per tier, with Run, Copy rerun and the VM crash notice.
+  - "Run a test": inline form (tier, module, Unit/IT, class or `Class#method` with autocomplete).
+  - "Test classes": pick tier and module (and Unit/IT), filter the classes found under `src/test/java`, Run per class. Loaded lazily, list capped at 200.
+  - A live LogViewer sharing the Build page's log store, so a test run streams here. It has the maximize feature.
+  - All runs use the same `attemptStart`/`runTest` path (pre-run gate, history, notifications).
+- [x] The Build page has no test digest or "Run test" button; a "N failed tests · View in Tests" line links to the Tests page, and the log fills the freed height.
+- [x] Command palette, Ctrl+K (`CommandPalette.tsx` on shadcn `command`/cmdk; navigation, run, git, workspace, tests, log and misc groups;
+  runs go through `attemptStart`; lazy test-class search; the palette's "Go to MCP" deep-links to the MCP detail).
+- [x] Build-time trends chart (`BuildTrendChart.tsx`, hand-rolled SVG at the top of History; stacked per-tier bars plus a total line;
+  filters profile, mode, last N and only-passed; hover tooltip, click opens the run).
+- [x] Test-result charts (`TestCharts.tsx`, hand-rolled divs): `TestTierBars` (stacked passed/failed/errors/skipped per tier, counts beside, "no test reports" for empty tiers)
+  and `TestModuleBars` (ranked per module, top 10 / show all, ALL + tier tabs). Clicking a failed/errors segment or a module row filters the failed-test list
+  (`TestDigest` `filter` prop with a clearable "Filtered:" chip). Shown on Tests (latest run) and History run detail; a compact tier chart sits under the Build run result line.
+  Data: `ReportDigest.modules` (`ModuleStat`: module, tests, failures, errors, skipped, timeMs?) stored per tier in run.json; older runs have none and show "No module breakdown for this run".
+
+## Phase A: daily-driver basics (A1, A2 done; A3 deferred, see PLAN.md)
+
+**A1. Notification on finish**
+- When a run ends, a desktop notification is sent, e.g. "OMS Forge: FAILED at COUNTRY, 4m 12s" or "PASSED: CORE → CUSTOM, 9m 03s".
+  Sent only when the window is not focused. A setting `notifyOnFinish` (default on) turns it off.
+- Uses `@tauri-apps/plugin-notification` (`notification:default`). `src/lib/notify.ts`, one call in `useBuild` when the run ends.
+- **Themed popup** (awaiting try-out): setting `notifications.style` (`themed` default, `windows` = the plugin toast, `off`). `themed` opens a small
+  borderless always-on-top window (label `notify`, `index.html?view=notify`, `NotifyView`, `src/lib/notifyWindow.ts`) at the
+  bottom right of the main window's monitor; auto-closes after 8 s (paused on hover); click focuses the main window.
+  `notify({ body, kind })`: kind sets the accent bar. Capability `notify.json` covers the popup window.
+
+**A2. Run history**
+- `src/lib/history.ts`: `listRuns()` reads `runs/*/run.json`, newest first, cap about 200. A run.json still marked `running` at startup is shown as "Interrupted".
+- History view: a table with time, profile, mode, selection, status per tier (status dots), total duration and JDK.
+  Clicking a row opens the run detail: LogViewer (loading `<tier>.log` from disk), TestDigest (from `run.json`) and the crash files.
+- Actions: **Rerun same** (loads the run's profile, mode, selection and custom args and starts it, after confirmation), **Copy folder path**, **Delete run**
+  (removes the folder under `$APPDATA`).
+- Retention setting `keepRuns` (default 50). Older run folders are pruned at startup.
+
+## Phase B: Git and version awareness
+
+**B1. Version model (per profile, brokerage-neutral)**
+- Profile setting `versionCheck`: `ownVersion` (default `project/version`), `parentRef` (default `project/parent/version`, plus `project/parent/artifactId`), `enabled` (default on).
+- `src/lib/pom.ts`: parses the root POM with DOMParser, resolves `${prop}` recursively (own `<properties>` plus those inherited from the lower tier's
+  root POM, following the parent chain), flags unresolved properties. Output per tier: `{groupId, artifactId, version, parent?: {artifactId, version}, file, line}`.
+- `src/lib/versions.ts`, `checkVersions(profile, selection)`:
+  - **Source mismatch:** the upper tier's parent version ≠ the lower tier's resolved own version (only where both tiers are in the run).
+  - **Missing in ~/.m2:** the lower tier is not in the run and the upper tier's parent version is not installed
+    (`~/.m2/repository/<groupId path>/<artifactId>/<version>/<artifactId>-<version>.pom`; the `.m2` path is a setting, default `%USERPROFILE%\.m2\repository`).
+  - **Stale install (warning):** the lower tier's installed POM is older than its last source commit, or than the `pom.xml` mtime.
+
+**B2. Pre-run popup**
+- On Run, `checkVersions` runs first. On an error a modal dialog shows, per issue: the link (e.g. `COUNTRY → CORE`), expected and found, file and line, and a suggested fix
+  (set the parent version, or "Run from CORE" / install CORE first for a missing `.m2` artifact).
+- Buttons: **Copy fix**, **Open file** (copies the path), **Run anyway**, **Cancel**.
+- The tool never edits POMs (user decision, 2026-11-14). Only error-severity issues (source mismatch, missing in `.m2`) open the popup; warnings never block and are listed after the errors.
+
+**B3. Git status per tier**
+- `src/lib/git.ts`, read-only: branch, dirty state (tracked vs untracked, `status --porcelain`), ahead/behind the base branch (`rev-list --left-right --count`, cached refs, **no fetch**), HEAD short hash and date.
+- Profile setting `baseBranch` (SFC default `development_sfc`) with an optional per-tier override.
+- Tier cards show the branch, dirty count and ahead/behind, refreshed on focus and after a run. Compact cards: elapsed time inline next to the status badge.
+- **GIT CHECK button** on the dashboard: git status for all tiers plus version checks for the current selection, then a details popup (per-tier branch, counts, HEAD; the version chain; all issues with Copy fix buttons).
+- JIRA/ticket mismatch warning removed by user decision (`ticketPattern` is ignored).
+
+**Git gate (Settings > Git)**
+- Every git command is a registered action in `lib/gitCommands.ts` and runs only through `runGitAction`. Settings > Git lists them (READ/WRITE, used by) with an Allowed switch;
+  a blocked action throws and callers show it as a note.
+- `checkout` (Switch branch) is the one git write: blocked by default, scoped capability `git-checkout` (`checkout <branch>` only).
+- **Release-branch checkout** (awaiting try-out): Create release offers "Switch to <branch>" for a tier on the wrong branch (MAIN and HOTFIX); it checks for tracked changes and
+  a local target branch first, then asks for confirmation.
+
+## Phase P: build performance (P1 to P6, awaiting try-out)
+
+All options are opt-in. With defaults the commands are identical to before: no `MAVEN_OPTS`, no `-T`, no `-pl`, clean on.
+- **P1:** `-pl !A,!B` is passed as two args (`-pl`, `!A,!B`) using the module directory names from `<modules>`. Per-tier `skipModules` is edited in Settings → Performance
+  (checkbox list read from the tier's root pom, profile `<profiles>` modules ignored). The run screen has the "Skip packaging" switch (per run, not persisted,
+  disabled when no skip modules are set). The SFC seed is applied only to the profile with id `sfc`, and only when the field is missing.
+- **P2:** `mavenOpts` goes into the process env as `MAVEN_OPTS` (only when non-empty; not used for `java -version`).
+- **P3:** per-tier `threads` (off, 2, 4, 1C) adds `-T n`; labelled experimental.
+- **P4:** per-mode `clean` (default true) in Settings → Build commands; off drops `clean` from the base goals (Custom mode always keeps the base goals as they are).
+- **P5:** `src/lib/reactor.ts` parses the Reactor Summary into `tiers[].modules` in run.json (name, status, seconds). History detail has a "Module times" panel per tier with deltas.
+  The tier cards show "last 2m 39s". "Comparable" means same profile, same mode and the same tier command. Runs also record `skipPackaging`.
+- **P6:** no plugin added (no Rust or capability change). The CPU count is detected; RAM is typed by the user (`ramGb`, used for the MAVEN_OPTS suggestion buttons).
+
+## Phase C: faster builds (C1, C2 done, awaiting try-out)
+
+**C1. Module-level runs**
+- Run screen: a "Modules" row with a compact `CORE: All` button per selected tier (`ModuleSelect`) opening a checklist of the tier's root pom `<modules>` (`readModules`).
+  Per run, not saved; "Also make" (`-am`) is on by default.
+- Picked modules give `-pl A,B -am` for that tier. They replace Skip packaging for that tier, so only one `-pl` is emitted (`perfArgsFor` in `maven.ts`).
+  `-am` resolves inside the tier only; lower tiers still come from `~/.m2`.
+- run.json records `modules` and `alsoMake`; History "Rerun same" restores them. Switching profile clears the selection.
+
+**C2. Single test runner**
+- `reports.ts` `testArgs()` is the one source of the test command: `-B -pl <module> test [-o] [tier extraArgs] -Dtest=Class#method -DfailIfNoTests=false`
+  (IT: `verify <IT mode args> ... -Dit.test=...`). "Copy rerun" uses it too.
+- Run-a-test form (Tests page) and a "Run" button per failed test in TestDigest (live Tests page only).
+- `RunOptions.argsOverride` (per tier) replaces the built args. Runs as a single-tier run, mode `test`, with the normal log, history, digest, notification and version gate.
+  History records `argsOverride`; Rerun same replays it. IT args come from the first build mode whose args look like an IT profile.
+
+C3 (offline fallback) and C4 (automatic smart build from `git diff`) were removed by user decision.
+
+**Smart build suggestion** (awaiting try-out; a suggestion only, never automatic)
+- `SmartBuildPanel.tsx` card on the Build page, logic in `lib/smartBuild.ts`.
+- Per tier: changed files = `git diff --name-only <HEAD of the last successful full build> HEAD` (read-only gate action `diff-names`, capability `git-diff-names`) plus
+  uncommitted tracked files (`status --porcelain`). Each tier result in run.json now stores `head` (full HEAD when the tier build started). Test-only runs, module-limited
+  runs and a different tier path never count as a baseline; no baseline or a git failure = UNKNOWN (suggested).
+- Files map to root `<modules>` entries by path prefix; files outside all modules (root pom) mean the whole tier.
+- Downstream rule: the first changed/unknown tier and every tier above it are suggested. Apply preselects the tier selection; the switch "Also pick changed modules"
+  also fills the module picker (-pl, -am), off by default.
+
+## Phase R: release build (implemented, not yet exercised end to end)
+
+**Status and deviations from the original spec** (`pnpm build` and `cargo check` pass; awaiting try-out)
+- Release record and evidence live in `releases/<version>-<ts>/` (`release.json`, `evidence-<id>.pdf|docx`, `logs/`), not in `runs/`.
+  Each step is a normal run folder in `runs/` tagged with `release` in run.json; History hides those and lists the release as one expandable row.
+- Evidence is a PDF (jspdf) and/or Word (docx) document generated in TypeScript. The result blocks (Results / Tests run, Reactor Summary, BUILD, Total time) come from the step log,
+  and the full step logs are copied. No surefire XML copy and no zip.
+- Steps run with exact args via `argsOverride` (`releaseArgs`: clean forced on, no `-pl`, no `-T`; tier extra args and offline kept).
+- Free disk space is not checked (the webview cannot read it without a new shell permission).
+- "Package anyway" needs an artifact whose mtime is after the release started. An existing file at the destination is never overwritten (a timestamp is added). The user name comes from the home folder name.
+- Resume works from the saved record (also after a restart): it reruns the first step that did not pass and was not accepted.
+- R6: `tauri-plugin-persisted-scope` plus `fs:allow-copy-file` (APPDATA only). The destination folder is picked with the dialog with `recursive: true`, which adds it to the runtime fs scope;
+  the existing mkdir/write-file/remove permissions then work there. No blanket write scope.
+
+**Delivered scope**
+- R1 pipeline engine (`src/lib/pipeline.ts`): ordered steps (tier + mode), stop on first failure, cancel marks the rest skipped, resume from the failed step, notification at the end.
+- R2 release definition per profile (Settings → Release): editable steps (default Unit and L1 per tier), forced clean/no skip/no module filter/no `-T`, offline follows the global setting,
+  artifact tier/module/pattern configurable, destination via folder picker, never overwrites without asking.
+- R3 preflight checks; R4 evidence; R5 Release page (sidebar Rocket icon); R6 artifact copy outside app data; Resume.
+- Decisions (user, 2026-11-14): evidence is the Maven output of each step (PDF, Word or both); no preflight service checks (L1 uses in-memory H2); a release follows the offline setting;
+  destination path template configurable (`{dest} {label} {version} {date} {profile} {prop:Name}`); "Release anyway" allowed with **Continue anyway** / **Package anyway**,
+  each needing a short reason, and the record is marked RELEASED WITH FAILURES.
+
+**R7/R8 redesign** (same day; awaiting try-out)
+- **Release page.** The landing is a table of earlier releases (label, type, date, status, duration, branch, artifact); a row opens the release's detail (steps, paths with copy buttons,
+  ticket table, Resume). **NEW RELEASE** asks for MAIN or HOTFIX and opens the **Create release** view: Release info (label prefilled from `labelTemplate`, last label prefilled from the previous
+  record or note), Branches, Checks, then the run (timeline, live log, failure decisions) and the Release note.
+- **Checks block** on: a tier not on the required branch, uncommitted tracked changes, unpushed commits (ahead), behind the upstream, no upstream, version-chain errors and destination problems.
+  Untracked files only warn. "Behind" is the last fetched state: the release flow never fetches. A resume only warns on dirty/ahead/behind, but the branch still blocks.
+- **Release types.** MAIN (each tier on its configured release branch) and HOTFIX (branch picked per tier from the local branches, filtered by `hotfixPattern`).
+- **Release note.** `releaseNote.ts` (pure: subject parsing, mapping, grouping by JIRA ID, mergeRows), `noteGen.ts` (ranges, JIRA summaries, file I/O), `noteDoc.ts` (docxtemplater + pizzip, history read-back).
+  Range per tier: the previous release's recorded HEAD, else the newest `REL` commit, else a manual pick (last 50 commits). Titles are JIRA summaries only; without JIRA the commit title is used and a
+  "Retry JIRA" button appears. The table is saved into the release record (Save) and can be edited later. Commit format `TYPE | JIRA-ID | Title | AREA | [L] | description`;
+  type mapping and excluded types are configurable; impact area = the tiers whose repo has commits for the ID (kept in the review table and evidence only).
+- **Template.** `src/assets/release-note.template.docx` made once from the user's filled note (styles, header, footer kept). Placeholders:
+  `{label} {lastLabel} {client} {baseline} {branch} {coreVersion} {countryVersion}`; row loops `{#history}{date} {version} {description} {author}{/history}`,
+  `{#newFeatures}`, `{#changed}`, `{#removed}`, `{#defects}` (each `{reference} {description}`). Overridable in Settings > Release > Evidence / Templates.
+  Revision history is read from the previous release's note, then the new row is appended.
+- **Layout.** `<dest>\<label>\` holds the EAR (built name), `<label>.docx` and `evidence\` (evidence documents and the step logs).
+- **Settings.** Per profile: `release.mainBranch` per tier (SFC `development_sfc`), `hotfixPattern` (`*-hotfix`), `labelTemplate`, `note.*` (template path, Core/Country environment line templates,
+  type map, excluded types, type priority). Global: `releaseAuthor`. All migrated in `normalizeSettings`.
+- **Records** gain type, label, lastLabel, per-tier branch and full HEAD (`head`, the next boundary), `destDir`, `noteEnv`, tickets, ranges, `notePath`, `noteTemplate`. Older records load as MAIN with the version as label.
+- **Capabilities.** Read-only git entries `git-rev-parse-upstream`, `git-rev-list-up`, `git-log-range`, `git-log-recent`, `git-log-grep`; `shell:allow-open` for the JIRA links.
+- **Build page.** Tier cards show only the branch name; the GIT popup keeps the full detail.
+
+**JIRA service**
+- `src/lib/jira.ts`: `testConnection()`, `getIssues(keys)`. JIRA Cloud, Basic auth `email:apiToken`. Search is `POST /rest/api/3/search/jql` (falls back to `/search` on 404/410), batches of 50,
+  15 s timeout, in-memory session cache; missing or inaccessible keys come back with `found: false`.
+- Requests go through `@tauri-apps/plugin-http` (no webview CORS); the capability allows only `https://*.atlassian.net/*`.
+- The token is never in `settings.json`: it is stored in the Windows Credential Manager (entry "OMS Forge" / `jira-api-token`) by four small Rust commands in `lib.rs` (`keyring` crate).
+  The UI can only set, delete or test for it; it is read only inside the request function and never logged.
+- `settings.jira = {baseUrl, email}`, migrated in `normalizeSettings`; `baseUrl` is seeded with the DirectFN site.
+
+## Release Notes standalone page (implemented 2026-11-14, awaiting try-out)
+
+- `NotesPage.tsx`: a release note without a release run. Top: saved drafts and generated notes (paged, Empty when none); below: stepper SOURCE (tiers, start per tier: last REL commit /
+  last release record's HEAD / picked commit, end = HEAD, commit counts), CHANGES (shared ticket table, JIRA titles, copy as text/markdown), LABEL (label template prefill, last label),
+  GENERATE (author, earlier note, output folder, Word file, Open folder).
+- Drafts are `<appData>/notes/<id>/note.json` (`lib/noteDraft.ts`) plus a copy of the generated .docx; they never appear in Release history and do not affect the next release's boundaries.
+- Shared with the release wizard: `lib/useNoteRows.ts` (rows, collect, JIRA, paging) and `release/NoteParts.tsx` (`NoteTable`, `NoteGenerateFields`); `noteGen.ts` has `renderNoteDoc`
+  (used by `generateNote` and `generateDraftNote`).
+- Capability `explorer-select` (explorer `/select,<drive path>`) for "Open folder" (`lib/openFolder.ts`).
+
+## Apps page (formerly Integrations)
+
+- `IntegrationsPage.tsx`: a grid of cards (icon, name, description, status badge); a configurable card opens its detail view (back button). Data-driven by the registry
+  `src/lib/integrations.ts` (`id`, `name`, `icon`, `description`, `status(settings)`, `Detail` or null); a new integration is one entry.
+- **JIRA** is real (`components/integrations/JiraDetail.tsx` wraps `JiraSection`; settings stay in `settings.jira`, Save in the detail view). **MCP** is the second real integration
+  (`components/integrations/McpDetail.tsx`; the server keeps running whatever page is open). **WinSCP** and **Email** are COMING SOON cards.
+- Each real integration has an on/off Switch on its card and in the detail header, confirmed in a dialog; the badge shows DISABLED. State: `settings.integrations.enabled`
+  (id -> boolean, missing = on, migrated) for JIRA; MCP uses `settings.mcp.enabled` (single source; helpers `isIntegrationEnabled` / `integrationEnabledPatch` in `settings.ts`).
+  JIRA off: lookups skipped (notes use commit titles, "JIRA integration disabled"), Test and Look up disabled.
+
+## Phase MCP: build feedback for Claude Code
+
+**Phase 1** (read-only stdio server)
+- `mcp/` (package `oms-forge-mcp`, pnpm workspace member; TypeScript, `@modelcontextprotocol/sdk`, `zod`; `pnpm --filter oms-forge-mcp build` -> `mcp/dist/index.js`).
+  Launched by Claude Code over stdio (`node <abs>\mcp\dist\index.js`); the app need not be running. Reads the app data folder (`%APPDATA%\com.msb.omsforge.app`, override with env `OMS_FORGE_DATA`) and never writes.
+  Tools: `last_run`, `list_runs`, `run_failures`, `test_failures`, `wait_for_run`, `release_history`, `workspace_info` (no secrets, no JIRA data). Output capped (about 14 000 characters).
+- App side (`src/lib/summary.ts`, written by `RunRecorder`): `runs/<id>/summary.json` at start, on every tier change, on a 10 s heartbeat and at the end; `live.json` in the data root points
+  at the active run (`runId, dir, status, startedAt, updatedAt`). A "running" summary without a fresh heartbeat (60 s) is reported as interrupted. Older runs without a summary are read from `run.json`.
+  summary.json: `runId, dir, workspace, mode, selection, status, startedAt, endedAt, durationMs, javaVersion, release?, tiers[]`; a tier: `tier, role, label, path, status, exitCode, durationMs, startedAt,
+  reason, command, crashed?, errors? (compile errors file:line + message, then other [ERROR] lines; failed tiers), tests? {run, failures, errors, skipped}, failedTests? (class, method, module, kind, source, message, trace)`.
+- MCP detail: server file status, editable path (`settings.mcp.serverPath`; empty = derived from the dev location `<repo>\mcp\dist\index.js`), the `claude mcp add` command and a `.mcp.json` snippet
+  (copy only; OMS repos are never written), the tool list, the data folder, and "Copy last failure for Claude" (markdown digest).
+
+**Phase 2** (HTTP bridge and build requests; `pnpm build` and `cargo check` pass; awaiting try-out with Claude Code)
+- **Rust bridge** `src-tauri/src/mcp.rs` (thin; crate `tiny_http`): `mcp_start(port)` / `mcp_stop` / `mcp_reply(id, body)`. POST `/mcp` on `127.0.0.1:<port>` (default 47821), JSON-RPC as `application/json` (no SSE).
+  It rejects a Host other than 127.0.0.1/localhost and any Origin other than absent or `null` (403), and a missing or wrong `Authorization: Bearer` (401; token in the credential store as `mcp-token`, read per request).
+  It emits `mcp-request {id, body}` to the webview and waits for `mcp_reply` (30 s; 30 min for `wait_for_run` and `request_build`); notifications get 202. Started by the frontend only when `settings.mcp.enabled`.
+- **TS** `src/lib/mcp/`: `protocol.ts` (initialize, ping, tools/list, tools/call), `tools.ts`, `runData.ts` (port of the stdio server's reads), `store.ts` (status, last 50 requests, pending approval, "allow 30 min"),
+  `token.ts`, `useMcpServer.ts` (lifecycle), `attention.ts` (notification and window to front). `McpApprovalDialog.tsx` is the prompt.
+- **Tools:** the phase 1 read tools plus `get_build_status`, `request_build({mode, tiers?, modules?, reason})` and `cancel_build`. `request_build` validates the mode against the configured build modes,
+  tiers and modules against the tier's root pom, then asks in the app (or auto-approves, or within "Allow for 30 min"). Denied returns "denied by user"; a running build or release returns "busy".
+  It runs through the normal path (pre-run version check, log, history, notification, Stop button) and returns the same summary, failures and failing tests as `wait_for_run`.
+  A version-check error is returned to Claude instead of opening the popup. `cancel_build` stops only a build Claude requested.
+- **Settings** `mcp: { enabled, port, autoApprove, serverPath }` (migrated). MCP detail: Enabled, Port, Auto-approve, status, the registration command (token masked, full text on copy), Regenerate token,
+  recent requests, tool names and the stdio fallback line. The stdio package stays as a read-only fallback for when the app is closed.
+- **Capabilities:** `core:window:allow-show`, `allow-unminimize`, `allow-set-focus`.
+
+## Workspaces: shared defaults + overrides (implemented 2026-11-14)
+
+- `settings.defaults: ProfileDefaults` (jdkId, versionCheck, baseBranch, per-tier extraArgs/baseBranch/skipModules/threads, release). A workspace is
+  `{ id, name, tiers: {path, label}, overrides: DeepPartial<ProfileDefaults> }`; required: name and three paths. Objects merge, arrays replace.
+- `resolveProfile(settings, id?)` returns the merged legacy-shaped `Profile`; `getActiveProfile` and `profileByName` use it. All build, release, preflight, pipeline and version-check code reads that.
+- Migration (no `defaults` stored): the active (else first) profile's fields become the defaults; each profile keeps only differing fields as overrides. Stored data is re-normalized and overrides re-derived on every load.
+- Settings: a scope switch (DEFAULTS or a workspace) in the header. In a workspace scope each field shows INHERITED or OVERRIDDEN with a reset button (`Overridable` in `settings/shared.tsx`).
+  Global settings (Maven, RAM, JDKs, modes, JIRA, git gate, notifications, author) have no badges.
+- Add workspace wizard (`WorkspaceWizard.tsx`): name, three folders (pom.xml checked), label default = folder name, detected suggestions (`lib/workspaceDetect.ts`: EAR module from `<packaging>ear</packaging>`
+  in Custom modules, `{prop:X_V_Prefix}{prop:Y_V}` label templates) as checkboxes, and "Copy overrides from" another workspace.
+
+## Artifacts: disk cleanup (reworked 2026-11-14, awaiting try-out)
+
+- Page `ArtifactsPage.tsx` (sidebar ARTIFACT, Ctrl+6), logic in `lib/artifacts.ts`. Scan is manual (Scan / Rescan), async, shows progress and can be stopped. `target/` folders are no longer scanned or cleaned.
+- Scans only the cleanup root `<settings.m2Repo><settings.m2CleanupPath>`, i.e. `~/.m2/repository/com/dfn/oms` (the group path is editable on the page and in Settings > Local repository; migrated in `normalizeSettings`).
+- Grouped by version: a version folder is `<root>/**/<artifactId>/<version>/` (holds a .pom). Per version string: artifact count, total size, last modified, SNAPSHOT marker; sort by version
+  (numeric-aware, newest first) or size; expandable rows list the artifacts; paged.
+- "Delete selected versions" removes that version folder under every artifact. Confirmation lists versions, folder count and size; disabled while a build or release runs.
+- Security: capability `fs:allow-remove` allows `$APPDATA`, `$APPDATA/**` and `$HOME/.m2/repository/com/dfn/oms/**` only. Before every remove `removalProblem` checks: no `..`, strictly inside the cleanup root,
+  never the root, at least `<artifact>/<version>` deep, contains a .pom. A root outside the capability glob can be scanned but not cleaned; the page shows a message.
+
+## Settings and data
+
+- [x] Settings navigation (`settings/SettingsNav.tsx`, `registry.ts`) with groups: profiles, build commands, performance, release, git gate, integrations, data.
+- [x] Settings > Git: the git gate switches (see Phase B).
+- [x] **Clear app data** (`settings/DataGroup.tsx`): the user picks which kinds of app data to clear (runs, releases, notes, crash files, and others; `clearData` in `lib/appData.ts`) and confirms.
+- [x] Settings migrations: every settings shape change is handled in `normalizeSettings` (`src/lib/settings.ts`).
+
+## Build page stepper
+
+- [x] Build page has a two-step stepper (shared `components/Stepper.tsx`, also used by the Release page): BUILD LOG (the log viewer, kept mounted) and RESULT (status, run folder, error, failed-tests link, tier and module bars, failed tests list with the Tests-page filter wiring). A run start opens BUILD LOG; a finished run opens RESULT; RESULT is disabled until a result exists and shows a status dot. Command-palette log actions switch to BUILD LOG first.
+
+## Slowest tests chart
+
+- [x] **Slowest tests** (`SlowestTests` in `components/TestCharts.tsx`): ranked bars of the 10 slowest tests, toggle Tests | Classes (a class is the sum of its stored testcases), tier tabs like the module bars. Neutral bars, a dot for failed (danger) or skipped (muted), `Class.method` label with the full name in the tooltip, module as secondary text, duration right-aligned. Shown on the Tests page, the Build RESULT step and the History run detail.
+- [x] Parser collects testcase times (`parseReportXml`); the top 50 slowest testcases per tier are kept as `digest.slowest?: { module, className, method, timeMs, status }[]` and stored in `run.json` (`runlog.ts`, read back in `history.ts`). Older runs have no `slowest`, so the chart shows an empty note. Classes mode only sees those top 50 testcases per tier.
+
+## Build controls card and keyboard flow
+
+- [x] Smart build is now the top strip of the Run controls card (one card): SMART BUILD title with chevron, one-line summary, "Apply" (only when the suggestion differs from the current tiers) and a Refresh icon button. Expanding shows the per-tier details and "Also pick changed modules". `SmartBuildPanel` is rendered inside `RunControls` (props `profile`, `onSmartApply`); App.tsx no longer renders a separate card.
+- [x] Wizard-like keyboard flow in `RunControls`: the Build mode tab is focused when the page opens; arrows select (automatic activation); Enter goes mode -> tiers -> Run build (Enter on Run starts the build); Shift+Enter or Escape goes back one group. Custom mode: Enter on the mode tab focuses the custom-args input, Enter there goes to Tiers. Inputs, dialogs and running state are not hijacked. The focused tab group gets a hairline ring; a small hint ("←/→ choose · Enter next · Shift+Enter back") shows in the card footer on focus-within.
+
+## Run zip export and clear-data guard
+
+- [x] **Export zip** on a History run detail and on the Build RESULT step (`components/ExportZipButton.tsx`, `lib/runExport.ts`, `fflate`). Save dialog defaults to `<runId>-<profile>.zip`; the zip holds the run folder files (tier logs, run.json, summary.json, crash copies) plus, for failed test classes only, `TEST-<class>.xml` and `<class>.txt` read (read-only) from the tier folders under `reports/<tier>/<module>/<surefire|failsafe>/`. settings.json is never included. Shows a spinner, then the saved path, file counts and "Open folder".
+- [x] Capability: added `dialog:allow-save`; the dialog-picked path is added to the fs scope at runtime by the dialog plugin, so `fs:allow-write-file` stays limited to `$APPDATA`.
+- [x] **Clear app data** is disabled while a build or release is live (`busy` prop through `SettingsPage` and the settings context), with the note "Stop the build/release first."; the action is also guarded.
+
+## Re-run failed tests and open failure in IDE (implemented, awaiting try-out)
+
+- [x] **Re-run failed (N)** (`components/RerunFailed.tsx`, `lib/rerunFailed.ts`) on the Tests page and the Build RESULT step; on a History run detail it only offers "Copy re-run failed command". One Maven command per tier with failures, in tier order: `mvn -B <flags of buildBase> <mode args> [-o] -pl <failing modules> [-am] test <tier extra args> -Dtest=Class#m1+m2,Class2#m3 -Dsurefire.failIfNoSpecifiedTests=false -DfailIfNoTests=false`. Failsafe failures use `verify` and `-Dit.test=` (the IT profile from the last mode, else the first IT-looking mode). Skip-test flags (`-DskipTests` and similar) are dropped; parameterized suffixes are already stripped by the report parser; a class-level failure selects the whole class. Switch "-am (rebuild changed dependencies in the tier)" is on by default.
+- [x] Runs through the shared path: `useBuild.runOne` with `argsOverride`, so output goes to the shared log and the run is recorded as a normal run (mode `test`, new optional `kind: "failed-rerun"` in run.json, read back into `RunRecord.kind`; History shows "Failed rerun"). The runner skips tiers without an `argsOverride` entry and, for this kind, keeps going after a failing tier. It also passes the pre-run version gate (`pendingThunk`).
+- [x] **Smart build pre-check** (`checkUpstream`): if a tier below the highest failing tier is changed or unknown since its last successful build, a dialog offers "Build <CORE>..<tier> first, then re-run failed" (one normal run per tier, current mode, whole tier, stops on failure), "Re-run anyway" or "Cancel".
+- [x] **Result** (`RerunOutcomes`): per test now passing / still failing / did not run, from the fresh `TEST-<class>.xml` files (modified since the run started) compared with the previous failed list (`collectOutcomes`).
+- [x] **Open failure in IDE**: setting `ide: { kind: "vscode" | "idea" | "none", path? }` (Settings > General > IDE; migration in `normalizeSettings`; for settings without `ide`, `loadSettings` detects VS Code by running `code --version`, else none). `lib/ide.ts` finds `<tier>/<module>/src/test/java|src/it/java/<pkg>/<Outer>.java` (inner classes map to the outer file) and the line of the first `at <class>.<m>(File.java:NN)` frame (digest trace, else the full trace read from the report XML, else 1). The failed test name, an Open icon button and the stack trace lines (expandable "Stack trace" in `TestDigest`) open the file. If the IDE cannot start, `path:line` is copied to the clipboard and the digest shows a note.
+- [x] Capabilities: `shell:allow-execute` entries `ide-code-version` (`code.cmd --version`), `ide-code` (`code.cmd -g <abs .java path>:<line>`) and `ide-idea` (`idea64.exe --line <digits> <abs .java path>`), every argument validated by regex (no `& % ^ " < > | ? *`). The shell scope cannot take a typed program path, so the IDE is started by name from PATH (the IDE setting has no path field in the UI).
+- Limitations: a failsafe-only tier still runs its unit tests in `verify`; nested/inner test classes are selected by their `Outer$Inner` simple name, which surefire may not match; History digests keep no stack trace, so the line comes from the report files still on disk.
+
+## Deferred items cleared (implemented, awaiting try-out)
+
+- [x] **Notes page: delete a draft.** Trash icon on each draft row opens a confirm dialog; `deleteNoteDraft` (`lib/noteDraft.ts`) removes only `<appData>\notes\<id>\` (id must be a plain folder name). A note already written to its output folder is not touched.
+- [x] **Standalone notes: Core/Country versions.** `renderNoteDoc` (`lib/noteGen.ts`) reads each tier's root pom.xml version via `readTierPoms(settings, profile)` (now takes an optional profile) and writes `<version> (Core)` / `<version> (Country)`; "-" only when the POM is unreadable.
+- [x] **Workspaces: main-branch suggestions.** Settings > Release > Branches: each main release branch field keeps free text and gets a "Branches" dropdown of the tier folder's local branches (`listLocalBranches`, existing read-only `branch-list` gate action), main/master/develop/release names first. Shown only in a workspace scope (a folder is needed).
+- [x] Per-tier label: already editable per workspace (Settings > Workspaces > Tier folders > Label); it is part of the workspace identity, not an override, so nothing added.
+- [x] **Artifacts: last scan remembered.** `<appData>\artifacts-scan.json` (`saveScanCache`/`loadScanCache`/`clearScanCache` in `lib/artifacts.ts`) holds the scan and its time; the page opens with it and shows "Scanned <time ago>" and Rescan. Ignored when the cleanup root differs, cleared when the cleanup folder is changed, rewritten after a delete (entries removed, original scan time kept).

@@ -20,6 +20,8 @@ export interface StartOptions {
   argsOverride?: Partial<Record<TierKey, string[]>>;
   /** Release id when the run is a release step. */
   release?: string;
+  /** "failed-rerun": re-run of earlier failed tests (recorded in run.json). */
+  kind?: "failed-rerun";
 }
 
 /** Modules of the tiers that have some picked; undefined when none. */
@@ -114,6 +116,7 @@ export function useBuild() {
         alsoMake: pickedModules(o.modules) ? o.alsoMake !== false : undefined,
         argsOverride: o.argsOverride,
         release: o.release,
+        kind: o.kind,
         startedAt,
       }, Object.fromEntries(TIER_KEYS.map((k) => [k, tierLabel(getActiveProfile(settings), k)])));
       try {
