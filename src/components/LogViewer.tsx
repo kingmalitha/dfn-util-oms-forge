@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AlertCircle, ChevronDown, ChevronUp, Maximize2, Minimize2, Search, Terminal } from "lucide-react";
+import { Hint } from "@/components/Hint";
 import { Button } from "@/components/ui/button";
+import { Empty, EmptyDescription, EmptyMedia } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -48,17 +50,19 @@ export function LogViewer({ store, tierKeys, tierLabels, emptyText = "Maven outp
   // `version` changes whenever the store has new lines; the arrays are mutated in place.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const lines: LogLine[] = useMemo(
-    () => (tab === "all" ? store.all.slice() : store.all.filter((l) => l.tier === tab)),
+    () => (tab === "all" ? store.all : store.all.filter((l) => l.tier === tab)),
     [version, tab, store],
   );
 
-  const q = query.trim().toLowerCase();
+  const q = useDeferredValue(query.trim().toLowerCase());
   const matches = useMemo(() => {
     if (!q) return [] as number[];
     const out: number[] = [];
     for (let i = 0; i < lines.length; i++) if (lines[i].text.toLowerCase().includes(q)) out.push(i);
     return out;
-  }, [lines, q]);
+    // `version` too: for the "all" tab the array is the store's own, mutated in place.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lines, q, version]);
   const matchSet = useMemo(() => new Set(matches), [matches]);
   const currentMatch = matches.length ? matches[Math.min(matchPos, matches.length - 1)] : -1;
 
@@ -167,15 +171,17 @@ export function LogViewer({ store, tierKeys, tierLabels, emptyText = "Maven outp
         <Tabs value={tab} onValueChange={(v) => setTab(v as "all" | TierKey)}>
           <TabsList aria-label="Log source">
             {(["all", ...tierKeys] as const).map((k) => (
-              <TabsTrigger key={k} value={k} className="max-w-36" title={k === "all" ? "All tiers" : tierLabels[k]}>
-                <span className="truncate">{k === "all" ? "ALL" : tierRole(k)}</span>
-              </TabsTrigger>
+              <Hint key={k} label={k === "all" ? "All tiers" : tierLabels[k]}>
+                <TabsTrigger value={k} className="max-w-36">
+                  <span className="truncate">{k === "all" ? "ALL" : tierRole(k)}</span>
+                </TabsTrigger>
+              </Hint>
             ))}
           </TabsList>
         </Tabs>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <div className="relative">
-            <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2" />
+            <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
             <Input
               ref={searchBox}
               value={query}
@@ -183,40 +189,55 @@ export function LogViewer({ store, tierKeys, tierLabels, emptyText = "Maven outp
                 setQuery(e.target.value);
                 setMatchPos(0);
               }}
-              onKeyDown={(e) => e.key === "Enter" && step(e.shiftKey ? -1 : 1)}
-              placeholder="Search log (Enter, Shift+Enter)"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") step(e.shiftKey ? -1 : 1);
+                else if (e.key === "Escape" && query) {
+                  // Clear first; a second Escape reaches the maximize/dialog handlers.
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setQuery("");
+                  setMatchPos(0);
+                }
+              }}
+              placeholder="Search log"
               aria-label="Search log"
-              className="h-8 w-56 pl-6 text-xs"
+              className="bg-input/20 h-8 w-56 border-border pr-2 pl-7 text-xs focus-visible:border-ring"
             />
           </div>
           <span className="text-muted-foreground min-w-10 text-xs tabular-nums" aria-live="polite">
             {q ? `${matches.length ? Math.min(matchPos, matches.length - 1) + 1 : 0}/${matches.length}` : ""}
           </span>
-          <div className="flex">
-            <Button size="icon" variant="ghost" className="bg-secondary size-8" onClick={() => step(-1)} aria-label="Previous match" title="Previous match">
-              <ChevronUp />
-            </Button>
-            <Button size="icon" variant="ghost" className="bg-secondary ml-px size-8" onClick={() => step(1)} aria-label="Next match" title="Next match">
-              <ChevronDown />
-            </Button>
+          <div className="flex gap-px">
+            <Hint label="Previous match" kbd="Shift+Enter">
+              <Button size="icon-sm" variant="secondary" onClick={() => step(-1)} aria-label="Previous match">
+                <ChevronUp />
+              </Button>
+            </Hint>
+            <Hint label="Next match" kbd="Enter">
+              <Button size="icon-sm" variant="secondary" onClick={() => step(1)} aria-label="Next match">
+                <ChevronDown />
+              </Button>
+            </Hint>
           </div>
-          <Button size="sm" variant="outline" onClick={jumpFirstError} title="Jump to the first [ERROR] line">
-            <AlertCircle className="text-danger" /> First error
-          </Button>
-          <label className="field-label flex items-center gap-2">
+          <Hint label="Jump to the first [ERROR] line">
+            <Button size="sm" variant="outline" onClick={jumpFirstError}>
+              <AlertCircle className="text-danger" /> First error
+            </Button>
+          </Hint>
+          <label className="field-label has-focus-visible:ring-ring/50 flex cursor-pointer items-center gap-2 px-2 py-1.5 has-focus-visible:ring-2">
             <Switch checked={autoScroll} onCheckedChange={setAutoScroll} aria-label="Auto-scroll" />
             Follow
           </label>
-          <Button
-            size="icon"
-            variant="outline"
-            className="size-8"
-            onClick={() => setMaximized((m) => !m)}
-            aria-label={maximized ? "Restore log (Esc)" : "Maximize log"}
-            title={maximized ? "Restore (Esc)" : "Maximize"}
-          >
-            {maximized ? <Minimize2 /> : <Maximize2 />}
-          </Button>
+          <Hint label={maximized ? "Restore" : "Maximize"} kbd={maximized ? "Esc" : undefined}>
+            <Button
+              size="icon-sm"
+              variant="outline"
+              onClick={() => setMaximized((m) => !m)}
+              aria-label={maximized ? "Restore log (Esc)" : "Maximize log"}
+            >
+              {maximized ? <Minimize2 /> : <Maximize2 />}
+            </Button>
+          </Hint>
         </div>
       </div>
       <div
@@ -227,10 +248,12 @@ export function LogViewer({ store, tierKeys, tierLabels, emptyText = "Maven outp
         className="bg-log focus-visible:ring-ring/50 relative min-h-0 flex-1 overflow-auto font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset"
       >
         {lines.length === 0 ? (
-          <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-2 p-6 text-center font-sans text-sm">
-            <Terminal className="size-6 opacity-60" />
-            <div>{emptyText}</div>
-          </div>
+          <Empty compact className="h-full font-sans">
+            <EmptyMedia variant="icon">
+              <Terminal />
+            </EmptyMedia>
+            <EmptyDescription>{emptyText}</EmptyDescription>
+          </Empty>
         ) : (
           <div className="relative" style={{ height: lines.length * ROW }}>
             {rows}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { DATA_KINDS, clearData, dataInfo, type DataInfo, type DataKind } from "@/lib/appData";
 import { SectionHead, useSettingsCtx, type SettingsGroupDef } from "./shared";
@@ -115,6 +115,7 @@ function ClearData() {
               {result ? "The app reloads when you close this." : "This cannot be undone. Only the app's own data is deleted; the OMS repositories and release destination folders are not touched."}
             </DialogDescription>
           </DialogHeader>
+          <DialogBody className="space-y-4">
           {result ? (
             <ul className="space-y-1 text-xs">
               {result.map((l) => (
@@ -138,6 +139,7 @@ function ClearData() {
               </label>
             </>
           )}
+          </DialogBody>
           {error && (
             <div role="alert" className="text-danger text-xs break-words">
               {error}
@@ -172,7 +174,7 @@ export const dataGroup: SettingsGroupDef = {
       label: "Clear app data",
       render: () => (
         <>
-          <SectionHead title="Clear app data" desc="Delete what the app keeps in its own data folder. Pick what to clear, then confirm." />
+          <SectionHead title="Clear app data" />
           <ClearData />
         </>
       ),

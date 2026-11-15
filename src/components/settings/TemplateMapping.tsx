@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Eye, Plus, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Hint } from "@/components/Hint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -55,9 +56,11 @@ function MapRow({
   const unknownVar = source && k === "var" && !vars.some((v) => v.name === sourceArg(source));
   return (
     <div className={cn("grid grid-cols-[minmax(0,13rem)_15rem_minmax(0,1fr)_7rem] items-center gap-2", indent && "pl-6")}>
-      <span className="truncate font-mono text-xs" title={tag}>
-        {loop ? `{#${tag}}` : `{${tag}}`}
-      </span>
+      <Hint label={tag}>
+        <span className="truncate font-mono text-xs">
+          {loop ? `{#${tag}}` : `{${tag}}`}
+        </span>
+      </Hint>
       <Select value={source ?? ""} onValueChange={pick}>
         <SelectTrigger className={cn("w-full text-xs", !source && "border-warning")} aria-label={`Source of ${tag}`}>
           <SelectValue placeholder="Unmapped: choose a source" />
@@ -115,14 +118,14 @@ function MapRow({
         </SelectContent>
       </Select>
       <div className="min-w-0">
-        {source === "text" && <Input value={entry?.text ?? ""} onChange={(e) => set({ text: e.target.value })} placeholder="Text written into the note" aria-label={`Text for ${tag}`} />}
+        {source === "text" && <Input variant="box" value={entry?.text ?? ""} onChange={(e) => set({ text: e.target.value })} placeholder="Text written into the note" aria-label={`Text for ${tag}`} />}
         {source === "field:today" && (
-          <Input value={entry?.format ?? ""} onChange={(e) => set({ format: e.target.value })} className="font-mono text-xs" placeholder={`Date format, e.g. ${DEFAULT_DATE_FORMAT}`} aria-label={`Date format for ${tag}`} />
+          <Input variant="box" value={entry?.format ?? ""} onChange={(e) => set({ format: e.target.value })} className="font-mono text-xs" placeholder={`Date format, e.g. ${DEFAULT_DATE_FORMAT}`} aria-label={`Date format for ${tag}`} />
         )}
         {source === "ask" && (
           <div className="grid grid-cols-2 gap-2">
-            <Input value={entry?.prompt ?? ""} onChange={(e) => set({ prompt: e.target.value })} placeholder={`Question (default: ${tag})`} aria-label={`Question for ${tag}`} />
-            <Input value={entry?.default ?? ""} onChange={(e) => set({ default: e.target.value })} placeholder="Default answer" aria-label={`Default answer for ${tag}`} />
+            <Input variant="box" value={entry?.prompt ?? ""} onChange={(e) => set({ prompt: e.target.value })} placeholder={`Question (default: ${tag})`} aria-label={`Question for ${tag}`} />
+            <Input variant="box" value={entry?.default ?? ""} onChange={(e) => set({ default: e.target.value })} placeholder="Default answer" aria-label={`Default answer for ${tag}`} />
           </div>
         )}
         {source && k === "item" && <span className="text-muted-foreground text-xs">Each row's {sourceArg(source)}</span>}
@@ -193,9 +196,11 @@ function MappingTable({ mapping, set, templatePath, vars, workspace }: { mapping
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
-        <span className="text-muted-foreground min-w-0 truncate font-mono text-xs" title={templatePath}>
-          Template: {templatePath.trim() || "built-in"}
-        </span>
+        <Hint label={templatePath}>
+          <span className="text-muted-foreground min-w-0 truncate font-mono text-xs">
+            Template: {templatePath.trim() || "built-in"}
+          </span>
+        </Hint>
         <Button size="sm" variant="outline" disabled={!tags || preview.busy} onClick={() => void runPreview()}>
           <Eye /> Preview with sample data
         </Button>
@@ -204,7 +209,11 @@ function MappingTable({ mapping, set, templatePath, vars, workspace }: { mapping
             Reset to name matching
           </Button>
         )}
-        {preview.path && <span className="text-success min-w-0 truncate text-xs" title={preview.path}>Written to {preview.path}</span>}
+        {preview.path && (
+          <Hint label={preview.path}>
+            <span className="text-success min-w-0 truncate text-xs">Written to {preview.path}</span>
+          </Hint>
+        )}
         {preview.error && <span role="alert" className="text-danger text-xs break-words">{preview.error}</span>}
       </div>
       {mapping.templatePath !== templatePath && entries.length > 0 && (
@@ -215,7 +224,7 @@ function MappingTable({ mapping, set, templatePath, vars, workspace }: { mapping
       {tags && tags.length === 0 && <div className="text-muted-foreground text-xs">The template has no placeholders.</div>}
       {tags && tags.length > 0 && (
         <div className="space-y-2">
-          <div className="text-muted-foreground grid grid-cols-[minmax(0,13rem)_15rem_minmax(0,1fr)_7rem] gap-2 text-[10px] font-semibold tracking-widest uppercase">
+          <div className="field-label grid grid-cols-[minmax(0,13rem)_15rem_minmax(0,1fr)_7rem] gap-2">
             <span>Placeholder</span>
             <span>Value from</span>
             <span>Detail</span>
@@ -255,9 +264,11 @@ function MappingTable({ mapping, set, templatePath, vars, workspace }: { mapping
             <div key={`${s.loop ?? ""}/${s.tag}`} className="flex items-center gap-3 text-xs">
               <span className="font-mono">{s.loop ? `{#${s.loop}} {${s.tag}}` : `{${s.tag}}`}</span>
               <Badge variant="warning">Missing in template</Badge>
-              <Button size="icon-xs" variant="ghost" aria-label={`Remove row ${s.tag}`} title="Remove row" onClick={() => removeStale(s.tag, s.loop)}>
-                <Trash2 />
-              </Button>
+              <Hint label="Remove row">
+                <Button size="icon-xs" variant="ghost" aria-label={`Remove row ${s.tag}`} onClick={() => removeStale(s.tag, s.loop)}>
+                  <Trash2 />
+                </Button>
+              </Hint>
             </div>
           ))}
         </div>
@@ -295,16 +306,18 @@ export function TemplateMappingEditor() {
 /** Settings > Release > Release note: user-defined variables a mapping row can use. */
 export function VariablesEditor() {
   return (
-    <Overridable<NoteVariable[]> path="release.note.variables" label="Variables" hint="Named values (e.g. Author, JIRA project) that a template placeholder can take as its source.">
+    <Overridable<NoteVariable[]> path="release.note.variables" label="Variables">
       {(vars, set) => (
         <div className="space-y-2">
           {vars.map((v, i) => (
             <div key={i} className="grid grid-cols-[12rem_minmax(0,1fr)_auto] items-center gap-2">
-              <Input value={v.name} onChange={(e) => set(vars.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} className="font-mono text-xs" placeholder="Name" aria-label="Variable name" />
-              <Input value={v.value} onChange={(e) => set(vars.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} placeholder="Value" aria-label="Variable value" />
-              <Button size="icon" variant="ghost" aria-label="Remove variable" title="Remove variable" onClick={() => set(vars.filter((_, j) => j !== i))}>
-                <Trash2 />
-              </Button>
+              <Input variant="box" value={v.name} onChange={(e) => set(vars.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} className="font-mono text-xs" placeholder="Name" aria-label="Variable name" />
+              <Input variant="box" value={v.value} onChange={(e) => set(vars.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} placeholder="Value" aria-label="Variable value" />
+              <Hint label="Remove variable">
+                <Button size="icon" variant="ghost" aria-label="Remove variable" onClick={() => set(vars.filter((_, j) => j !== i))}>
+                  <Trash2 />
+                </Button>
+              </Hint>
             </div>
           ))}
           {vars.some((v) => !v.name.trim()) && <div className="text-warning text-xs">A variable without a name is dropped when the settings are saved.</div>}

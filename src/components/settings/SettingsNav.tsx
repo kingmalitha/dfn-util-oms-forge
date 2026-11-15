@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ChevronDown, ChevronRight, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { SettingsGroupDef } from "./shared";
+import { navTile } from "@/components/navTile";
 
 interface Props {
   groups: SettingsGroupDef[];
@@ -47,7 +48,7 @@ export function SettingsNav({ groups, activeGroup, activeSection, onSelect }: Pr
   };
 
   return (
-    <nav aria-label="Settings" className="flex w-[216px] shrink-0 flex-col border-r border-[#1f1f1f] bg-log">
+    <nav aria-label="Settings" className="flex w-[216px] shrink-0 flex-col border-r border-hairline bg-log">
       <div className="p-3">
         <label className="relative block">
           <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2" />
@@ -56,7 +57,7 @@ export function SettingsNav({ groups, activeGroup, activeSection, onSelect }: Pr
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search settings"
             aria-label="Search settings"
-            className="placeholder:text-muted-foreground focus-visible:ring-ring/50 h-8 w-full border border-[#262626] bg-transparent pr-2 pl-7 text-xs outline-none focus-visible:ring-2"
+            className="placeholder:text-muted-foreground focus-visible:ring-ring/50 h-8 w-full border border-accent bg-transparent pr-2 pl-7 text-xs outline-none focus-visible:ring-2"
           />
         </label>
       </div>
@@ -72,8 +73,8 @@ export function SettingsNav({ groups, activeGroup, activeSection, onSelect }: Pr
                 aria-expanded={open}
                 onClick={() => (q ? onSelect(g.id) : toggle(g.id))}
                 className={cn(
-                  "focus-visible:ring-ring/50 flex w-full items-center gap-1.5 px-2 py-1.5 text-left text-[11px] font-semibold tracking-[0.14em] uppercase outline-none transition-colors focus-visible:ring-2",
-                  g.id === activeGroup ? "text-[#e5e5e5]" : "text-[#737373] hover:text-[#e5e5e5]",
+                  "focus-visible:ring-ring/50 flex w-full items-center gap-1.5 px-2 py-1.5 text-left text-xs font-semibold tracking-[0.14em] uppercase outline-none transition-colors focus-visible:ring-2",
+                  g.id === activeGroup ? "text-nav-active" : "text-nav-idle hover:text-nav-active",
                 )}
               >
                 <Chevron className="size-3.5 shrink-0" strokeWidth={1.5} />
@@ -90,10 +91,8 @@ export function SettingsNav({ groups, activeGroup, activeSection, onSelect }: Pr
                         aria-current={active ? "location" : undefined}
                         onClick={() => onSelect(g.id, s.id)}
                         className={cn(
-                          "focus-visible:ring-ring/50 truncate border py-1.5 pr-2 pl-7 text-left text-[13px] outline-none transition-colors focus-visible:ring-2",
-                          active
-                            ? "border-[#2a2a2a] bg-[#1a1a1a] text-[#e5e5e5]"
-                            : "border-transparent text-[#737373] hover:bg-[#141414] hover:text-[#e5e5e5]",
+                          "focus-visible:ring-ring/50 truncate border py-1.5 pr-2 pl-7 text-left text-xs outline-none transition-colors focus-visible:ring-2",
+                          navTile(active),
                         )}
                       >
                         {s.label}

@@ -28,17 +28,19 @@ export function Stepper({ steps, step, onStep, reached, label }: Props) {
         const active = i === step;
         const done = i < step;
         return (
-          <li key={s.label} className="flex items-center last:flex-none sm:flex-1 last:sm:flex-none">
+          <li key={s.label} className="flex min-w-0 items-center last:flex-none sm:flex-1 last:sm:flex-none">
             <button
               type="button"
-              disabled={!s.enabled || active}
+              disabled={!s.enabled && !active}
               aria-current={active ? "step" : undefined}
-              onClick={() => onStep(i)}
-              className={cn("flex items-center gap-2 text-left disabled:cursor-default", !s.enabled && !active && "opacity-40")}
+              onClick={() => {
+                if (!active) onStep(i);
+              }}
+              className={cn("flex min-w-0 items-center gap-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-default", active ? "cursor-default" : "hover:text-foreground", !s.enabled && !active && "opacity-40")}
             >
               <span
                 className={cn(
-                  "flex size-7 shrink-0 items-center justify-center border text-xs font-semibold tabular-nums",
+                  "flex size-7 shrink-0 items-center justify-center border text-xs transition-colors duration-150 font-semibold tabular-nums",
                   active && "bg-foreground text-background border-foreground",
                   !active && done && "border-foreground/60",
                   s.bad && "border-danger text-danger bg-transparent",
@@ -46,10 +48,10 @@ export function Stepper({ steps, step, onStep, reached, label }: Props) {
               >
                 {done && !active ? <Check className="size-3.5" /> : i + 1}
               </span>
-              <span className={cn("text-[10px] font-semibold tracking-widest uppercase", active ? "text-foreground" : "text-muted-foreground")}>{s.label}</span>
-              {s.dot && <span className={cn("size-2 rounded-full", s.dot)} aria-hidden />}
+              <span className={cn("field-label min-w-0 truncate", active ? "text-foreground" : "text-muted-foreground")}>{s.label}</span>
+              {s.dot && <span className={cn("size-2 shrink-0 rounded-full", s.dot)} aria-hidden />}
             </button>
-            {i < steps.length - 1 && <span className={cn("mx-3 hidden h-px flex-1 sm:block", i < reached ? "bg-foreground/60" : "bg-border")} aria-hidden />}
+            {i < steps.length - 1 && <span className={cn("mx-3 hidden h-px flex-1 transition-colors duration-150 sm:block", i < reached ? "bg-foreground/60" : "bg-border")} aria-hidden />}
           </li>
         );
       })}

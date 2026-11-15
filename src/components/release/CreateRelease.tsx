@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeft, ArrowRight, Check, CircleAlert, FileText, Loader2, Pencil, RefreshCw, RotateCcw, Rocket } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Check, CircleAlert, FileText, Loader2, Settings2, RefreshCw, RotateCcw, Rocket } from "lucide-react";
 import { Stepper } from "@/components/Stepper";
 import { StatusBadge } from "@/components/status";
 import { formatDuration } from "@/components/TierCard";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { FilePath, KV, OUTCOME, Panel, TYPE_LABEL, releaseDuration } from "./parts";
 import { ReleaseNotePanel } from "./ReleaseNotePanel";
 import { RunSections } from "./RunSections";
+import { Hint } from "@/components/Hint";
 
 interface Props {
   settings: Settings;
@@ -261,9 +262,11 @@ export function CreateRelease({ settings, rel, running, store, tierKeys, tierLab
     const hint = checkoutBlocked ? "Checkout is blocked. Allow it in Settings → Git" : swBusy ? "A build or release is running" : undefined;
     return (
       <span className="flex items-center gap-2">
-        <Button size="sm" variant="outline" disabled={!!hint} title={hint} onClick={() => void startSwitch(k, now, need)}>
-          Switch to {need}
-        </Button>
+        <Hint label={hint}>
+          <Button size="sm" variant="outline" disabled={!!hint} onClick={() => void startSwitch(k, now, need)}>
+            Switch to {need}
+          </Button>
+        </Hint>
         {checkoutBlocked && (
           <>
             <span className="text-muted-foreground">Checkout is blocked. Allow it in Settings → Git</span>
@@ -340,7 +343,7 @@ export function CreateRelease({ settings, rel, running, store, tierKeys, tierLab
         title="Release info"
         action={
           <Button size="sm" variant="outline" onClick={onEdit}>
-            <Pencil /> Release settings
+            <Settings2 /> Settings
           </Button>
         }
       >
@@ -408,9 +411,11 @@ export function CreateRelease({ settings, rel, running, store, tierKeys, tierLab
             </label>
           </div>
           <KV label="Destination">
-            <span className="font-mono" title={preflight?.destDir}>
-              {preflight?.destDir || "not set"}
-            </span>
+            <Hint label={preflight?.destDir}>
+              <span className="font-mono">
+                {preflight?.destDir || "not set"}
+              </span>
+            </Hint>
           </KV>
         </div>
       </Panel>
@@ -421,10 +426,10 @@ export function CreateRelease({ settings, rel, running, store, tierKeys, tierLab
             <p className="text-muted-foreground">Every tier must be on its configured main release branch (Settings &gt; Release &gt; Branches).</p>
           ) : (
             <div className="flex flex-wrap items-center gap-3">
-              <p className="text-muted-foreground">Pick the hotfix branch of each tier from its local branches.</p>
+              
               <label className="ml-auto flex items-center gap-2">
                 <span className="field-label">Branch filter</span>
-                <Input value={pattern} disabled={locked} onChange={(e) => setPattern(e.target.value)} className="h-7 w-44 font-mono text-xs" placeholder="*-hotfix (empty = all)" />
+                <Input variant="box" value={pattern} disabled={locked} onChange={(e) => setPattern(e.target.value)} className="w-44 font-mono text-xs" placeholder="*-hotfix (empty = all)" />
               </label>
             </div>
           )}
@@ -636,7 +641,7 @@ export function CreateRelease({ settings, rel, running, store, tierKeys, tierLab
                   {tierRole(sw.tier)} · {tierLabel(profile, sw.tier)}
                 </DialogDescription>
               </DialogHeader>
-              <div className="space-y-3 text-xs">
+              <DialogBody className="space-y-3 text-xs">
                 <div className="font-mono">
                   {sw.from || "(detached)"} → {sw.to}
                 </div>
@@ -658,7 +663,7 @@ export function CreateRelease({ settings, rel, running, store, tierKeys, tierLab
                   </p>
                 )}
                 {sw.phase === "done" && <pre className={cn("max-h-48 overflow-auto font-mono break-words whitespace-pre-wrap", sw.ok ? "text-muted-foreground" : "text-danger")}>{sw.msg}</pre>}
-              </div>
+              </DialogBody>
               <DialogFooter>
                 {sw.phase === "confirm" || sw.phase === "running" ? (
                   <>
@@ -690,11 +695,13 @@ export function CreateRelease({ settings, rel, running, store, tierKeys, tierLab
                 : "These checks have warnings. You can proceed anyway."}
             </DialogDescription>
           </DialogHeader>
-          <Trace className="gap-2 overflow-auto text-xs">
+          <DialogBody>
+          <Trace className="gap-2 text-xs">
             {problems.map((i) => (
               <CheckLine key={i.id} item={i} />
             ))}
           </Trace>
+          </DialogBody>
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirm(null)}>
               {confirm === "blocked" ? "Close" : "Cancel"}

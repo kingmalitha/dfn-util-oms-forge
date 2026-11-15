@@ -14,14 +14,13 @@ export const performanceGroup: SettingsGroupDef = {
         <>
           <SectionHead
             title="Maven JVM"
-            desc="Optional speed-ups. Everything here is off by default, so builds run exactly as before until you turn something on."
           />
           <div className="bg-card space-y-4 border p-5">
             <div className="grid grid-cols-1 items-end gap-4 md:grid-cols-[10rem_12rem_1fr]">
-              <Field label="Logical CPUs" hint="Detected.">
+              <Field label="Logical CPUs">
                 <Input readOnly value={navigator.hardwareConcurrency || "?"} className="font-mono text-xs" />
               </Field>
-              <Field label="RAM (GB)" hint="Not detectable here; type it for the suggestions.">
+              <Field label="RAM (GB)">
                 <Input
                   type="number"
                   min={0}
@@ -60,7 +59,7 @@ export const performanceGroup: SettingsGroupDef = {
       label: "Threads",
       render: ({ rec }) => (
         <>
-          <SectionHead title="Threads" desc="Parallel module builds (-T) per tier. Experimental: off by default." />
+          <SectionHead title="Threads" />
           <div className="bg-card space-y-4 border p-5">
             <h3 className="panel-title">{rec ? rec.name || "(unnamed)" : "Defaults"}: per tier</h3>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
@@ -82,7 +81,6 @@ export const performanceGroup: SettingsGroupDef = {
           <>
             <SectionHead
               title="Skip modules"
-              desc="Modules left out of the build when Skip packaging is on (run screen)."
             />
             <div className="bg-card space-y-4 border p-5">
               <h3 className="panel-title">{rec ? rec.name || "(unnamed)" : "Defaults"}: per tier</h3>

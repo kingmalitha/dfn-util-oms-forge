@@ -29,14 +29,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { TooltipProvider } from "@/components/ui/tooltip";
+
 import { useBuild, type StartOptions } from "@/lib/useBuild";
 import { useRelease } from "@/lib/useRelease";
 import { useMcpServer } from "@/lib/mcp/useMcpServer";
 import type { ToolHost } from "@/lib/mcp/tools";
 import { testArgs, type TestTarget } from "@/lib/reports";
 import { checkUpstream, collectOutcomes, failuresByTier, itModeArgs, rerunTierArgs, type RerunOptions, type RerunOutcome, type TierFailures, type UpstreamCheck } from "@/lib/rerunFailed";
-import { lastTierDuration, listRuns, type RunRecord } from "@/lib/history";
+import { listRuns, type RunRecord } from "@/lib/history";
 import { selectedTiers, type TierSelection } from "@/lib/runner";
 import { reportHasProblems } from "@/lib/versionCheck";
 import { getActiveProfile, tierLabel, tierPath, tierRole, type TierKey } from "@/lib/settings";
@@ -44,6 +44,7 @@ import { CUSTOM_MODE, TEST_MODE, buildMavenArgs, formatCommand, modeArgsText, pe
 import { hideSplash, showSplashError } from "@/lib/splash";
 import { dispatchLogAction, focusById } from "@/lib/uiBus";
 import { cn } from "@/lib/utils";
+import { Hint } from "@/components/Hint";
 
 const ADD_WORKSPACE = "__add_workspace__";
 
@@ -66,7 +67,6 @@ function App() {
   const pendingThunk = useRef<(() => void) | null>(null);
   const [stalePlan, setStalePlan] = useState<{ failures: TierFailures[]; alsoMake: boolean; check: UpstreamCheck } | null>(null);
   const [rerunOutcomes, setRerunOutcomes] = useState<RerunOutcome[]>([]);
-  const [pastRuns, setPastRuns] = useState<RunRecord[]>([]);
   const [page, setPage] = useState<Page>("build");
   // A request to open one integration's detail (palette "Go to MCP"); cleared by any other navigation.
   const [integrationRequest, setIntegrationRequest] = useState<{ id: string; n: number } | undefined>();
@@ -192,12 +192,6 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingRerun, running, page, activeProfileId, mode, selKey]);
 
-  // Saved runs feed the "last time" text on the tier cards; reload after each run and when returning to the dashboard.
-  useEffect(() => {
-    if (running || page !== "build") return;
-    listRuns("", 50).then(setPastRuns, () => setPastRuns([]));
-  }, [running, page]);
-
   // Refresh git and version state on load, when the profile/selection changes, and on window focus.
   useEffect(() => {
     if (!b.settings || running) return;
@@ -238,7 +232,6 @@ function App() {
       perfArgsFor(profile.tiers[k], { skipPackaging, modules: moduleSel[k], alsoMake }),
     );
   const previews = Object.fromEntries(b.tierKeys.map((k) => [k, formatCommand(previewArgs(k))])) as Record<TierKey, string>;
-  const lastMs = Object.fromEntries(b.tierKeys.map((k) => [k, lastTierDuration(pastRuns, profile.name, k, previews[k])])) as Record<TierKey, number | undefined>;
   const ranMode = b.ranOptions?.mode ?? activeMode;
   const rerunModeArgs = ranMode === CUSTOM_MODE || ranMode === TEST_MODE ? splitArgs(b.ranOptions?.customArgs ?? "").join(" ") : modeArgsText(b.settings, ranMode);
   // Labels and paths come from profile data, never hard-coded.
@@ -538,17 +531,27 @@ function App() {
   }
 
   const javaBadge = b.java?.error ? (
-    <Badge variant="danger" title={b.java.error} className="font-mono">
-      <Coffee /> {b.jdk?.name ?? "No JDK"}: check failed
+    <Badge variant="danger" className="font-mono">
+      <Coffee />
+      <Hint label={b.java.error}>
+        <span className="max-w-64 truncate">
+          {b.jdk?.name ?? "No JDK"}: check failed
+        </span>
+      </Hint>
     </Badge>
   ) : (
-    <Badge variant="neutral" title="JDK used by this profile (details in Settings)" className="text-muted-foreground border-[#262626] bg-transparent font-mono">
-      <Coffee /> {b.jdk?.name ?? "No JDK"} {b.java ? b.java.version : "checking..."}
+    <Badge variant="neutral" className="text-muted-foreground border-accent bg-transparent font-mono">
+      <Coffee />
+      <Hint label="JDK used by this profile (details in Settings)">
+        <span className="max-w-64 truncate">
+          {b.jdk?.name ?? "No JDK"} {b.java ? b.java.version : "checking..."}
+        </span>
+      </Hint>
     </Badge>
   );
 
   return (
-    <TooltipProvider>
+    <>
       <div className="flex h-screen flex-col">
       <TitleBar>
           <span data-tauri-drag-region id="workspace-label" className="field-label">
@@ -568,7 +571,8 @@ function App() {
           >
             <SelectTrigger
               aria-label="Active profile"
-              className="text-muted-foreground h-8 min-w-36 border border-[#262626] bg-[#111] px-3 py-0 text-xs font-semibold tracking-wider uppercase"
+              size="sm"
+              className="text-muted-foreground min-w-36 max-w-56 border border-accent bg-surface-input px-3 py-0 text-xs font-semibold tracking-wider uppercase *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:truncate"
             >
               <SelectValue />
             </SelectTrigger>
@@ -586,7 +590,7 @@ function App() {
             type="button"
             onClick={() => setPaletteOpen(true)}
             aria-label="Search or run (Ctrl+K)"
-            className="focus-visible:ring-ring/50 flex h-8 w-64 min-w-0 shrink items-center gap-2 border border-[#262626] bg-[#111] px-3 text-xs text-[#737373] outline-none transition-colors hover:border-[#333] hover:text-[#a3a3a3] focus-visible:ring-2 max-lg:hidden"
+            className="focus-visible:ring-ring/50 flex h-8 w-72 min-w-0 xl:w-96 2xl:w-[32rem] shrink items-center gap-2 border border-accent bg-surface-input px-3 text-xs text-muted-foreground outline-none transition-colors hover:border-ring hover:text-foreground focus-visible:ring-2 max-lg:hidden"
           >
             <Search className="size-3.5 shrink-0" />
             <span className="flex-1 truncate text-left">Search or run...</span>
@@ -605,7 +609,7 @@ function App() {
         <main className="min-h-0 flex-1 overflow-y-auto">
         <div className={cn("mx-auto flex w-full max-w-[1500px] flex-col gap-4 p-6", page === "history" || page === "settings" ? "h-full" : "min-h-full")}>
         {page === "settings" ? (
-          <SettingsPage key={JSON.stringify(b.settings)} settings={b.settings} onSave={b.updateSettings} tabRequest={settingsTab} busy={b.running || rel.live} />
+          <SettingsPage settings={b.settings} onSave={b.updateSettings} tabRequest={settingsTab} busy={b.running || rel.live} />
         ) : page === "history" ? (
           <HistoryPage settings={b.settings} liveDir={running ? b.runDir : ""} liveRelease={rel.live ? (rel.record?.id ?? "") : ""} onRerun={rerun} busy={b.running} />
         ) : page === "release" ? (
@@ -633,7 +637,15 @@ function App() {
         ) : page === "integrations" ? (
           <IntegrationsPage settings={b.settings} onSave={b.updateSettings} detailRequest={integrationRequest} />
         ) : page === "notes" ? (
-          <NotesPage settings={b.settings} records={rel.records} onSaveSettings={b.updateSettings} />
+          <NotesPage
+            settings={b.settings}
+            records={rel.records}
+            onSaveSettings={b.updateSettings}
+            onOpenSettings={() => {
+              setSettingsTab((s) => ({ tab: "release", n: (s?.n ?? 0) + 1 }));
+              setPage("settings");
+            }}
+          />
         ) : page === "tests" ? (
           <TestsPage
             store={b.store}
@@ -696,7 +708,6 @@ function App() {
                       result={b.tiers[k]}
                       git={b.report?.git[k]}
                       now={now}
-                      lastMs={lastMs[k]}
                     />
                   </div>
                 );
@@ -761,21 +772,25 @@ function App() {
                   <div className="bg-card text-muted-foreground border px-5 py-8 text-center text-sm">Run a build to see results</div>
                 )}
                 {b.error && (
-                  <div role="alert" className="bg-card border-danger/30 text-danger border px-4 py-3 text-sm">
+                  <div role="alert" className="bg-card border-danger/30 text-danger max-h-48 overflow-auto border px-4 py-3 text-sm break-words whitespace-pre-wrap">
                     {b.error}
                   </div>
                 )}
                 {b.result && (
-                  <div className="text-muted-foreground flex items-center gap-2 text-xs">
+                  <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
                     <StatusBadge status={b.result.status} />
                     {b.runDir && (
                       <>
                         <span>Logs saved to</span>
-                        <span className="min-w-0 truncate font-mono" title={b.runDir}>
-                          {b.runDir}
+                        <Hint label={b.runDir}>
+                          <span className="min-w-0 truncate font-mono">
+                            {b.runDir}
+                          </span>
+                        </Hint>
+                        <span className="flex shrink-0 items-center gap-2">
+                          <CopyButton text={b.runDir} label="Copy run folder path" />
+                          {!b.running && <ExportZipButton dir={b.runDir} />}
                         </span>
-                        <CopyButton text={b.runDir} label="Copy run folder path" />
-                        {!b.running && <ExportZipButton dir={b.runDir} />}
                       </>
                     )}
                   </div>
@@ -976,7 +991,7 @@ function App() {
         }
       />
       </div>
-    </TooltipProvider>
+    </>
   );
 }
 

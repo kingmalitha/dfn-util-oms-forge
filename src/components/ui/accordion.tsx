@@ -24,7 +24,7 @@ function AccordionTrigger({ className, children, ...props }: React.ComponentProp
         )}
         {...props}
       >
-        <ChevronDown className="size-3.5 shrink-0 transition-transform group-data-[state=closed]:-rotate-90" />
+        <ChevronDown className="size-3.5 shrink-0 transition-transform duration-200 ease-out group-data-[state=closed]:-rotate-90" />
         {children}
       </AccordionPrimitive.Trigger>
     </AccordionPrimitive.Header>
@@ -33,7 +33,7 @@ function AccordionTrigger({ className, children, ...props }: React.ComponentProp
 
 function AccordionContent({ className, children, ...props }: React.ComponentProps<typeof AccordionPrimitive.Content>) {
   return (
-    <AccordionPrimitive.Content data-slot="accordion-content" className="overflow-hidden" {...props}>
+    <AccordionPrimitive.Content data-slot="accordion-content" className="overflow-hidden duration-200 data-[state=open]:animate-accordion-down data-[state=closed]:animate-accordion-up" {...props}>
       <div className={cn("pt-2", className)}>{children}</div>
     </AccordionPrimitive.Content>
   )

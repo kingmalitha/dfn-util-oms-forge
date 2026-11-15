@@ -11,6 +11,7 @@ import { useNoteRows } from "@/lib/useNoteRows";
 import type { ReleaseApi } from "@/lib/useRelease";
 import { FilePath, Panel } from "./parts";
 import { NoteGenerateFields, NoteInputsFields, NoteTable, pickHistoryFile, short, useNoteInputs } from "./NoteParts";
+import { Hint } from "@/components/Hint";
 
 interface Props {
   settings: Settings;
@@ -152,11 +153,13 @@ export function ReleaseNotePanel({ settings, rel, rec, onSaveSettings }: Props) 
                   <span className="w-20 shrink-0 font-semibold tracking-wider uppercase">{tierRole(k)}</span>
                   <span className="text-muted-foreground w-28 shrink-0 truncate">{tierLabel(profile, k)}</span>
                   {r?.from ? (
-                    <span className="min-w-0 truncate font-mono" title={`${r.from} ${r.fromSubject ?? ""}`}>
-                      after {short(r.from)}
-                      {r.fromSubject ? ` · ${r.fromSubject}` : ""}
-                      <span className="text-muted-foreground"> ({r.source === "record" ? "previous release" : r.source === "rel" ? "last REL commit" : "picked"})</span>
-                    </span>
+                    <Hint label={`${r.from} ${r.fromSubject ?? ""}`}>
+                      <span className="min-w-0 truncate font-mono">
+                        after {short(r.from)}
+                        {r.fromSubject ? ` · ${r.fromSubject}` : ""}
+                        <span className="text-muted-foreground"> ({r.source === "record" ? "previous release" : r.source === "rel" ? "last REL commit" : "picked"})</span>
+                      </span>
+                    </Hint>
                   ) : (
                     <span className="text-warning">No start commit found: pick one</span>
                   )}

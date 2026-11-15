@@ -8,7 +8,7 @@ import { SlowestTests, TestModuleBars, TestTierBars } from "@/components/TestCha
 import { RerunFailedBar } from "@/components/RerunFailed";
 import { TestDigest, type TestFilter } from "@/components/TestDigest";
 import { LogViewer } from "@/components/LogViewer";
-import { formatDuration } from "@/components/TierCard";
+import { formatDuration, formatSeconds } from "@/lib/duration";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { TablePager, usePaged } from "@/components/ui/table-pager";
@@ -16,10 +16,14 @@ import { deleteRun, listRuns, loadRunStore, previousTierRun, type HistoryStatus,
 import { CUSTOM_MODE, TEST_MODE, modeArgsText, splitArgs } from "@/lib/maven";
 import { failuresByTier, itModeArgs, type RerunOptions } from "@/lib/rerunFailed";
 import { listReleases, type ReleaseRecord, type ReleaseStatus } from "@/lib/release";
+import type { ModuleTime } from "@/lib/reactor";
 import type { LogStore } from "@/lib/logstore";
 import type { TierSelection, TierStatus } from "@/lib/runner";
 import { TIER_KEYS, getActiveProfile, profileByName, tierLabel, tierRole, type Profile, type Settings, type TierKey } from "@/lib/settings";
 import { cn } from "@/lib/utils";
+import { PanelHeader } from "@/components/PanelHeader";
+import { Empty, EmptyDescription, EmptyMedia } from "@/components/ui/empty";
+import { Hint } from "@/components/Hint";
 
 interface Props {
   settings: Settings;
@@ -118,7 +122,7 @@ export function HistoryPage({ settings, liveDir, liveRelease = "", onRerun, busy
     <section aria-label="Run history" className="bg-card flex min-h-72 flex-1 flex-col overflow-hidden border">
       <div className="flex items-center gap-3 border-b px-5 py-3">
         <h2 className="panel-title">History</h2>
-        <span className="text-muted-foreground text-xs tabular-nums">{runs ? `${rows.length} runs` : ""}</span>
+        <span className="text-muted-foreground text-xs tabular-nums">{runs ? `${rows.length} ${rows.length === 1 ? "run" : "runs"}` : ""}</span>
         <Button size="sm" variant="outline" className="ml-auto" onClick={() => void refresh()}>
           <RefreshCw /> Refresh
         </Button>
@@ -129,7 +133,7 @@ export function HistoryPage({ settings, liveDir, liveRelease = "", onRerun, busy
         </div>
       )}
       <div className="min-h-0 flex-1 overflow-auto">
-        <div className="min-w-[60rem]">
+        <div className="min-w-[74rem]">
           <div className={cn(COLS, "field-label bg-card sticky top-0 z-10 border-b py-2")}>
             <span>Time</span>
             <span>Profile</span>
@@ -144,10 +148,12 @@ export function HistoryPage({ settings, liveDir, liveRelease = "", onRerun, busy
           </div>
           {runs === null && <div className="text-muted-foreground p-6 text-sm">Loading...</div>}
           {runs && rows.length === 0 && (
-            <div className="text-muted-foreground flex flex-col items-center gap-2 p-10 text-sm">
-              <History className="size-6 opacity-60" />
-              No saved runs yet.
-            </div>
+            <Empty compact className="p-10">
+              <EmptyMedia variant="icon">
+                <History />
+              </EmptyMedia>
+              <EmptyDescription>No saved runs yet.</EmptyDescription>
+            </Empty>
           )}
           {paged.slice.map((row) => {
             if (row.kind === "release") return <ReleaseRow key={row.rec.id} rec={row.rec} runs={runs ?? []} onOpenRun={setSelected} />;
@@ -160,27 +166,35 @@ export function HistoryPage({ settings, liveDir, liveRelease = "", onRerun, busy
               className={cn(COLS, "hover:bg-secondary focus-visible:ring-ring/50 w-full border-b py-2 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset")}
             >
               <span className="tabular-nums">{new Date(r.startedAt).toLocaleString()}</span>
-              <span className="truncate" title={r.profile}>
-                {r.profile || "-"}
-              </span>
-              <span className="truncate" title={r.mode === CUSTOM_MODE ? r.customArgs : undefined}>
-                {modeText(settings, r.mode, r.kind)}
-              </span>
+              <Hint label={r.profile}>
+                <span className="truncate">
+                  {r.profile || "-"}
+                </span>
+              </Hint>
+              <Hint label={r.mode === CUSTOM_MODE ? r.customArgs : undefined}>
+                <span className="truncate">
+                  {modeText(settings, r.mode, r.kind)}
+                </span>
+              </Hint>
               <span className="truncate">{selectionText(r.selection)}</span>
               {TIER_KEYS.map((k) => {
                 const s = tierDotStatus(r, k);
                 return (
-                  <span key={k} className="flex items-center gap-1.5" title={`${tierRole(k)}: ${s}`}>
-                    <span className={cn("size-2.5 rounded-full", STATUS_TONE[s].dot)} />
-                    <span className="text-muted-foreground tabular-nums">{formatDuration(r.tiers[k]?.durationMs)}</span>
-                  </span>
+                  <Hint key={k} label={`${tierRole(k)}: ${s}`}>
+                    <span className="flex items-center gap-1.5">
+                      <span className={cn("size-2.5 rounded-full", STATUS_TONE[s].dot)} />
+                      <span className="text-muted-foreground tabular-nums">{formatDuration(r.tiers[k]?.durationMs)}</span>
+                    </span>
+                  </Hint>
                 );
               })}
               <RunStatus status={r.status} />
               <span className="tabular-nums">{formatDuration(runDuration(r))}</span>
-              <span className="text-muted-foreground truncate font-mono" title={r.javaVersion}>
-                {r.javaVersion?.replace(/^.*version "?|"$/g, "") ?? "-"}
-              </span>
+              <Hint label={r.javaVersion}>
+                <span className="text-muted-foreground truncate font-mono">
+                  {r.javaVersion?.replace(/^.*version "?|"$/g, "") ?? "-"}
+                </span>
+              </Hint>
             </button>
             );
           })}
@@ -203,6 +217,11 @@ const RELEASE_LABEL: Record<ReleaseStatus, { label: string; tone: string }> = {
 };
 
 /** Status of one tier across a release's steps: failed beats cancelled beats running beats passed. */
+function testsText(t: { run?: number; failures?: number; errors?: number; skipped?: number }): string {
+  const n = (v?: number) => (v ?? 0).toLocaleString();
+  return `${n(t.run)} tests, ${n(t.failures)} failed, ${n(t.errors)} errors, ${n(t.skipped)} skipped`;
+}
+
 function tierStatusOf(rec: ReleaseRecord, k: TierKey): TierStatus {
   const st = rec.steps.filter((s) => s.tier === k);
   if (st.length === 0) return "idle";
@@ -227,66 +246,82 @@ function ReleaseRow({ rec, runs, onOpenRun }: { rec: ReleaseRecord; runs: RunRec
           <Chevron className="size-3.5 shrink-0" />
           {new Date(rec.startedAt).toLocaleString()}
         </span>
-        <span className="truncate" title={rec.profile}>
-          {rec.profile || "-"}
-        </span>
+        <Hint label={rec.profile}>
+          <span className="truncate">
+            {rec.profile || "-"}
+          </span>
+        </Hint>
         <span className="flex items-center gap-1.5">
           <Rocket className="size-3.5" /> Release
         </span>
-        <span className="truncate font-mono" title={rec.version}>
-          {rec.version}
-        </span>
+        <Hint label={rec.version}>
+          <span className="truncate font-mono">
+            {rec.version}
+          </span>
+        </Hint>
         {TIER_KEYS.map((k) => {
           const s = tierStatusOf(rec, k);
           const ms = rec.steps.filter((x) => x.tier === k).reduce((n, x) => n + (x.durationMs ?? 0), 0);
           return (
-            <span key={k} className="flex items-center gap-1.5" title={`${tierRole(k)}: ${s}`}>
-              <span className={cn("size-2.5 rounded-full", STATUS_TONE[s].dot)} />
-              <span className="text-muted-foreground tabular-nums">{formatDuration(ms || undefined)}</span>
-            </span>
+            <Hint key={k} label={`${tierRole(k)}: ${s}`}>
+              <span className="flex items-center gap-1.5">
+                <span className={cn("size-2.5 rounded-full", STATUS_TONE[s].dot)} />
+                <span className="text-muted-foreground tabular-nums">{formatDuration(ms || undefined)}</span>
+              </span>
+            </Hint>
           );
         })}
         <span className={cn("text-[10px] font-semibold tracking-widest uppercase", o.tone)}>{o.label}</span>
         <span className="tabular-nums">{formatDuration(rec.endedAt ? rec.endedAt - rec.startedAt : undefined)}</span>
-        <span className="text-muted-foreground truncate font-mono" title={rec.javaVersion}>
-          {rec.javaVersion?.replace(/^.*version "?|"$/g, "") ?? "-"}
-        </span>
+        <Hint label={rec.javaVersion}>
+          <span className="text-muted-foreground truncate font-mono">
+            {rec.javaVersion?.replace(/^.*version "?|"$/g, "") ?? "-"}
+          </span>
+        </Hint>
       </button>
       {open && (
         <div className="bg-secondary/30 py-1">
           {rec.steps.map((s) => {
             const run = s.runDir ? runs.find((r) => r.dir === s.runDir) : undefined;
             return (
-              <button
-                key={s.index}
-                type="button"
-                disabled={!run}
-                title={run ? "Open this step's run" : "The run folder was pruned or is not available"}
-                onClick={() => run && onOpenRun(run)}
-                className="hover:bg-secondary flex w-full items-center gap-4 px-4 py-1.5 pl-12 text-left text-xs outline-none disabled:cursor-default disabled:hover:bg-transparent"
-              >
-                <span className="text-muted-foreground w-5 tabular-nums">{s.index + 1}</span>
-                <span className="flex w-40 items-center gap-1.5">
-                  <span className={cn("size-2.5 rounded-full", STATUS_TONE[s.status].dot)} />
-                  {tierRole(s.tier)} {s.modeName}
-                </span>
-                <span className="text-muted-foreground w-16 tabular-nums">{formatDuration(s.durationMs)}</span>
-                <span className="text-muted-foreground tabular-nums">
-                  {s.tests ? `${s.tests.run} tests, ${s.tests.failures} failed, ${s.tests.errors} errors, ${s.tests.skipped} skipped` : ""}
-                </span>
-                {s.accepted && <span className="text-warning text-[10px] font-semibold tracking-widest uppercase">Accepted</span>}
-              </button>
+              <Hint key={s.index} label={run ? "Open this step's run" : "The run folder was pruned or is not available"} wrap>
+                <button
+                  type="button"
+                  disabled={!run}
+                  onClick={() => run && onOpenRun(run)}
+                  className="hover:bg-secondary flex w-full items-center gap-4 px-4 py-1.5 pl-12 text-left text-xs outline-none disabled:cursor-default disabled:hover:bg-transparent"
+                >
+                  <span className="text-muted-foreground min-w-5 tabular-nums">{s.index + 1}</span>
+                  <Hint label={`${tierRole(s.tier)} ${s.modeName}`}>
+                    <span className="flex w-40 min-w-0 items-center gap-1.5">
+                      <span className={cn("size-2.5 shrink-0 rounded-full", STATUS_TONE[s.status].dot)} />
+                      <span className="min-w-0 truncate">
+                        {tierRole(s.tier)} {s.modeName}
+                      </span>
+                    </span>
+                  </Hint>
+                  <span className="text-muted-foreground w-16 tabular-nums">{formatDuration(s.durationMs)}</span>
+                  {s.tests && (
+                    <Hint label={testsText(s.tests)}>
+                      <span className="text-muted-foreground min-w-0 truncate tabular-nums">{testsText(s.tests)}</span>
+                    </Hint>
+                  )}
+                  {s.accepted && <span className="text-warning text-[10px] font-semibold tracking-widest uppercase">Accepted</span>}
+                </button>
+              </Hint>
             );
           })}
           {rec.overrides.map((x, i) => (
-            <div key={i} className="text-warning px-4 py-1 pl-12 text-xs">
+            <div key={i} className="text-warning px-4 py-1 pl-12 text-xs [overflow-wrap:anywhere]">
               {x.kind === "continue" ? "Continued anyway" : "Packaged anyway"} at step {x.step + 1}: {x.reason}
             </div>
           ))}
           <div className="text-muted-foreground flex items-center gap-2 px-4 py-1 pl-12 text-xs">
-            <span className="min-w-0 truncate font-mono" title={rec.dir}>
-              {rec.dir}
-            </span>
+            <Hint label={rec.dir}>
+              <span className="min-w-0 truncate font-mono">
+                {rec.dir}
+              </span>
+            </Hint>
             <CopyButton text={rec.dir} label="Copy release folder path" />
           </div>
         </div>
@@ -320,9 +355,37 @@ function RunTestResults({ run, tierLabels, tierPaths, modeArgs, offline, rerunOp
   );
 }
 
-function formatSeconds(s?: number): string {
-  if (s === undefined) return "-";
-  return s >= 60 ? `${Math.floor(s / 60)}m ${(s % 60).toFixed(0)}s` : `${s.toFixed(1)}s`;
+const MODULE_CAP = 200;
+
+function ModuleRows({ mods, prevBy, hasPrev }: { mods: ModuleTime[]; prevBy: Map<string, number | undefined>; hasPrev: boolean }) {
+  const [cap, setCap] = useState(MODULE_CAP);
+  return (
+    <>
+                {mods.slice(0, cap).map((m, i) => (
+                  <div key={`${m.name}#${i}`} className="grid grid-cols-[minmax(10rem,1fr)_6rem_6rem_9rem] gap-3 py-0.5">
+                    <Hint label={m.name}>
+                      <span className="truncate font-mono">
+                        {m.name}
+                      </span>
+                    </Hint>
+                    <span className={m.status === "SUCCESS" ? "text-muted-foreground" : m.status === "FAILURE" ? "text-danger" : "text-warning"}>{m.status}</span>
+                    <span className="text-right tabular-nums">{formatSeconds(m.seconds)}</span>
+                    <span className="text-right tabular-nums">
+                      {m.seconds !== undefined && prevBy.get(m.name) !== undefined ? (
+                        <DeltaText now={m.seconds} before={prevBy.get(m.name)!} />
+                      ) : (
+                        <span className="text-muted-foreground">{hasPrev ? "new" : "-"}</span>
+                      )}
+                    </span>
+                  </div>
+                ))}
+        {mods.length > cap && (
+        <button type="button" onClick={() => setCap((c) => c + MODULE_CAP)} className="text-muted-foreground hover:text-foreground py-1 text-xs outline-none hover:underline focus-visible:underline">
+          Show more ({mods.length - cap} left)
+        </button>
+      )}
+    </>
+  );
 }
 
 /** Per-module Reactor Summary times of each tier, with the change against the previous comparable run. */
@@ -331,10 +394,9 @@ function ModuleTimes({ run, allRuns, tierLabels }: { run: RunRecord; allRuns: Ru
   if (tiers.length === 0) return null;
   return (
     <section aria-label="Module times" className="bg-card border">
-      <div className="border-b px-5 py-2">
-        <h2 className="panel-title">Module times</h2>
-        <p className="text-muted-foreground mt-0.5 text-xs">Change is against the previous run with the same profile, mode and tier command.</p>
-      </div>
+      <PanelHeader title="Module times" className="py-2">
+        <span className="text-muted-foreground text-xs">Change is against the previous run with the same profile, mode and tier command.</span>
+      </PanelHeader>
       {tiers.map((k) => {
         const mods = run.tiers[k]!.modules!;
         const prev = previousTierRun(allRuns, run, k);
@@ -347,7 +409,7 @@ function ModuleTimes({ run, allRuns, tierLabels }: { run: RunRecord; allRuns: Ru
               <span className="font-semibold tracking-wider uppercase">{tierRole(k)}</span>
               <span className="text-muted-foreground truncate">{tierLabels[k]}</span>
               <span className="text-muted-foreground ml-auto tabular-nums">
-                {mods.length} modules · {formatSeconds(total)}
+                {mods.length} {mods.length === 1 ? "module" : "modules"} · {formatSeconds(total)}
                 {prevTotal !== undefined && <DeltaText now={total} before={prevTotal} />}
               </span>
             </summary>
@@ -358,22 +420,7 @@ function ModuleTimes({ run, allRuns, tierLabels }: { run: RunRecord; allRuns: Ru
                 <span className="field-label text-right">Time</span>
                 <span className="field-label text-right">vs previous</span>
               </div>
-              {mods.map((m) => (
-                <div key={m.name} className="grid grid-cols-[minmax(10rem,1fr)_6rem_6rem_9rem] gap-3 py-0.5">
-                  <span className="truncate font-mono" title={m.name}>
-                    {m.name}
-                  </span>
-                  <span className={m.status === "SUCCESS" ? "text-muted-foreground" : m.status === "FAILURE" ? "text-danger" : "text-warning"}>{m.status}</span>
-                  <span className="text-right tabular-nums">{formatSeconds(m.seconds)}</span>
-                  <span className="text-right tabular-nums">
-                    {m.seconds !== undefined && prevBy.get(m.name) !== undefined ? (
-                      <DeltaText now={m.seconds} before={prevBy.get(m.name)!} />
-                    ) : (
-                      <span className="text-muted-foreground">{prev ? "new" : "-"}</span>
-                    )}
-                  </span>
-                </div>
-              ))}
+              <ModuleRows mods={mods} prevBy={prevBy} hasPrev={!!prev} />
             </div>
           </details>
         );
@@ -436,6 +483,10 @@ function RunDetail({ run, allRuns, settings, onBack, onRerun, busy, onDeleted }:
     [run, settings],
   );
 
+  const plText = run.modules
+    ? `-pl ${TIER_KEYS.filter((k) => run.modules?.[k]).map((k) => `${tierRole(k)}: ${run.modules![k]!.join(",")}`).join(" | ")}${run.alsoMake === false ? "" : " -am"}`
+    : "";
+
   const doDelete = async () => {
     setDeleting(true);
     try {
@@ -457,7 +508,7 @@ function RunDetail({ run, allRuns, settings, onBack, onRerun, busy, onDeleted }:
         </Button>
         <RunStatus status={run.status} />
         <span className="text-xs tabular-nums">{new Date(run.startedAt).toLocaleString()}</span>
-        <span className="text-xs font-semibold tracking-wider uppercase">{run.profile || "-"}</span>
+        <span className="max-w-64 truncate text-xs font-semibold tracking-wider uppercase">{run.profile || "-"}</span>
         <span className="text-muted-foreground text-xs">
           {modeText(settings, run.mode, run.kind)} · {selectionText(run.selection)} · {formatDuration(runDuration(run))}
         </span>
@@ -467,9 +518,11 @@ function RunDetail({ run, allRuns, settings, onBack, onRerun, busy, onDeleted }:
           </span>
         )}
         <div className="ml-auto flex items-center gap-2">
-          <Button size="sm" variant="outline" disabled={busy} title={busy ? "A run is in progress" : undefined} onClick={() => setActionError(onRerun(run) ?? "")}>
-            <RotateCcw /> Rerun same
-          </Button>
+          <Hint label={busy ? "A run is in progress" : undefined}>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => setActionError(onRerun(run) ?? "")}>
+              <RotateCcw /> Rerun same
+            </Button>
+          </Hint>
           <ExportZipButton run={run} />
           <Button size="sm" variant="destructive" onClick={() => setConfirmDelete(true)}>
             <Trash2 /> Delete
@@ -477,16 +530,21 @@ function RunDetail({ run, allRuns, settings, onBack, onRerun, busy, onDeleted }:
         </div>
         <div className="text-muted-foreground flex w-full min-w-0 items-center gap-2 text-xs">
           <span>Run folder</span>
-          <span className="min-w-0 truncate font-mono" title={run.dir}>
-            {run.dir}
-          </span>
-          <CopyButton text={run.dir} label="Copy run folder path" />
-          {run.mode === CUSTOM_MODE && run.customArgs && <span className="ml-auto truncate font-mono">args: {run.customArgs}</span>}
-          {run.modules && (
-            <span className="ml-auto truncate font-mono">
-              -pl {TIER_KEYS.filter((k) => run.modules?.[k]).map((k) => `${tierRole(k)}: ${run.modules![k]!.join(",")}`).join(" | ")}
-              {run.alsoMake === false ? "" : " -am"}
+          <Hint label={run.dir}>
+            <span className="min-w-0 truncate font-mono">
+              {run.dir}
             </span>
+          </Hint>
+          <CopyButton text={run.dir} label="Copy run folder path" />
+          {run.mode === CUSTOM_MODE && run.customArgs && (
+            <Hint label={`args: ${run.customArgs}`}>
+              <span className="ml-auto truncate font-mono">args: {run.customArgs}</span>
+            </Hint>
+          )}
+          {run.modules && (
+            <Hint label={plText}>
+              <span className="ml-auto truncate font-mono">{plText}</span>
+            </Hint>
           )}
         </div>
       </div>

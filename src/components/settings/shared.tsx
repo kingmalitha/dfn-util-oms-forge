@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { readTextFile } from "@tauri-apps/plugin-fs";
 import { FolderOpen, RotateCcw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Hint } from "@/components/Hint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -78,9 +79,11 @@ export function Overridable<T>({
           <>
             <Badge variant={overridden ? "default" : "neutral"}>{overridden ? "Overridden" : "Inherited"}</Badge>
             {overridden && (
-              <Button type="button" size="icon-xs" variant="ghost" aria-label="Reset to the default" title="Reset to the default" onClick={() => resetField(path)}>
-                <RotateCcw />
-              </Button>
+              <Hint label="Reset to the default">
+                <Button type="button" size="icon-xs" variant="ghost" aria-label="Reset to the default" onClick={() => resetField(path)}>
+                  <RotateCcw />
+                </Button>
+              </Hint>
             )}
           </>
         )}
@@ -123,19 +126,20 @@ export function PathInput({ value, onChange, placeholder, recursive }: { value: 
   return (
     <div className="flex gap-1.5">
       <Input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className="font-mono text-xs" />
-      <Button
-        type="button"
-        size="icon"
-        variant="outline"
-        aria-label="Choose folder"
-        title="Choose folder"
-        onClick={async () => {
-          const p = await pickFolder(value, recursive);
-          if (p) onChange(p);
-        }}
-      >
-        <FolderOpen />
-      </Button>
+      <Hint label="Choose folder">
+        <Button
+          type="button"
+          size="icon"
+          variant="outline"
+          aria-label="Choose folder"
+          onClick={async () => {
+            const p = await pickFolder(value, recursive);
+            if (p) onChange(p);
+          }}
+        >
+          <FolderOpen />
+        </Button>
+      </Hint>
     </div>
   );
 }
@@ -145,19 +149,20 @@ export function FileInput({ value, onChange, placeholder, extensions }: { value:
   return (
     <div className="flex gap-1.5">
       <Input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className="font-mono text-xs" />
-      <Button
-        type="button"
-        size="icon"
-        variant="outline"
-        aria-label="Choose file"
-        title="Choose file"
-        onClick={async () => {
-          const r = await open({ directory: false, multiple: false, defaultPath: value || undefined, filters: [{ name: extensions.join(", "), extensions }] });
-          if (typeof r === "string") onChange(r);
-        }}
-      >
-        <FolderOpen />
-      </Button>
+      <Hint label="Choose file">
+        <Button
+          type="button"
+          size="icon"
+          variant="outline"
+          aria-label="Choose file"
+          onClick={async () => {
+            const r = await open({ directory: false, multiple: false, defaultPath: value || undefined, filters: [{ name: extensions.join(", "), extensions }] });
+            if (typeof r === "string") onChange(r);
+          }}
+        >
+          <FolderOpen />
+        </Button>
+      </Hint>
     </div>
   );
 }
@@ -193,22 +198,24 @@ export function ModulePicker({ path, selected, onChange }: { path: string; selec
             checked={selected.includes(m)}
             onChange={(e) => onChange(e.target.checked ? [...selected, m] : selected.filter((x) => x !== m))}
           />
-          <span className="truncate" title={modules.includes(m) ? m : `${m} (not in the pom's <modules>)`}>
-            {m}
-            {!modules.includes(m) && <span className="text-warning"> (not in pom)</span>}
-          </span>
+          <Hint label={modules.includes(m) ? m : `${m} (not in the pom's <modules>)`}>
+            <span className="truncate">
+              {m}
+              {!modules.includes(m) && <span className="text-warning"> (not in pom)</span>}
+            </span>
+          </Hint>
         </label>
       ))}
     </div>
   );
 }
 
-export function SectionHead({ title, desc, action }: { title: string; desc: string; action?: ReactNode }) {
+export function SectionHead({ title, desc, action }: { title: string; desc?: string; action?: ReactNode }) {
   return (
-    <div className="mb-4 flex items-start justify-between gap-4">
-      <div>
+    <div className="mb-4 flex items-start justify-between gap-x-3 gap-y-2">
+      <div className="flex flex-col gap-1">
         <h2 className="panel-title">{title}</h2>
-        <p className="text-muted-foreground mt-1 max-w-prose text-sm">{desc}</p>
+        {desc && <p className="text-muted-foreground max-w-prose text-xs">{desc}</p>}
       </div>
       {action}
     </div>

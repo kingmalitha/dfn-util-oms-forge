@@ -4,6 +4,7 @@ import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { readModules } from "@/lib/pom";
+import { Hint } from "@/components/Hint";
 
 interface Props {
   /** Short title, e.g. CORE. */
@@ -37,9 +38,11 @@ export function ModuleSelect({ role, path, selected, onChange, disabled }: Props
   const label = selected.length === 0 ? "All" : selected.length <= 2 ? selected.join(", ") : `${selected.length} modules`;
   return (
     <>
-      <Button size="sm" variant="outline" disabled={disabled || !path.trim()} title={selected.join(", ") || "Whole tier"} onClick={() => setOpen(true)}>
-        {role}: {label} <ChevronDown />
-      </Button>
+      <Hint label={selected.join(", ") || "Whole tier"}>
+        <Button size="sm" variant="outline" disabled={disabled || !path.trim()} onClick={() => setOpen(true)}>
+          {role}: {label} <ChevronDown />
+        </Button>
+      </Hint>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
@@ -62,9 +65,11 @@ export function ModuleSelect({ role, path, selected, onChange, disabled }: Props
                     checked={selected.includes(m)}
                     onChange={(e) => onChange(e.target.checked ? modules.filter((x) => x === m || selected.includes(x)) : selected.filter((x) => x !== m))}
                   />
-                  <span className="truncate" title={m}>
-                    {m}
-                  </span>
+                  <Hint label={m}>
+                    <span className="truncate">
+                      {m}
+                    </span>
+                  </Hint>
                 </label>
               ))}
             </div>

@@ -58,6 +58,7 @@ Read `PLAN.md` first; implemented work is in `docs/DONE.md`. PLAN.md covers scop
   - monochrome, with status colours as the only colour
   - shell: one merged top bar (logo cell, workspace controls, window controls), icon sidebar with an active tile, hairline borders
   - reuse `components/status.tsx`, `PathText`, and `components/ui/*`
+  - Tooltips: only the themed `Hint` (shadcn Tooltip); never native `title=`.
 - The user usually has `pnpm tauri dev` running. Don't start or kill it. Verify with `pnpm build`, and also run
   `cargo check` when Rust, capabilities or icons change.
 - App icons are generated from `src-tauri/icons/source.svg` (`pnpm tauri icon src-tauri/icons/source.svg`).

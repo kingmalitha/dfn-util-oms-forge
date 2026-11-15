@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, GitBranch, Hammer, Pencil, Plus, Rocket, Zap } from "lucide-react";
+import { ArrowLeft, GitBranch, Hammer, Settings2, Plus, Rocket, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { TablePager, usePaged } from "@/components/ui/table-pager";
@@ -13,6 +13,7 @@ import { TIER_KEYS, tierRole, type ReleaseType, type Settings, type TierKey } fr
 import type { ReleaseApi } from "@/lib/useRelease";
 import { cn } from "@/lib/utils";
 import type { LogStore } from "@/lib/logstore";
+import { Hint } from "@/components/Hint";
 
 interface Props {
   settings: Settings;
@@ -173,11 +174,13 @@ export function ReleasePage({ settings, rel, running, store, tierKeys, tierLabel
         action={
           <>
             <Button size="sm" variant="outline" onClick={onEdit}>
-              <Pencil /> Release settings
+              <Settings2 /> Settings
             </Button>
-            <Button size="sm" disabled={running || live} onClick={() => setNewOpen(true)} title={running || live ? "A build or release is running" : undefined}>
-              <Plus /> NEW RELEASE
-            </Button>
+            <Hint label={running || live ? "A build or release is running" : undefined}>
+              <Button size="sm" disabled={running || live} onClick={() => setNewOpen(true)}>
+                <Plus /> NEW RELEASE
+              </Button>
+            </Hint>
           </>
         }
       >
@@ -191,14 +194,16 @@ export function ReleasePage({ settings, rel, running, store, tierKeys, tierLabel
               <EmptyDescription>Releases you create appear here, with their status and artifact.</EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
-              <Button disabled={running || live} onClick={() => setNewOpen(true)} title={running || live ? "A build or release is running" : undefined}>
-                <Plus /> NEW RELEASE
-              </Button>
+              <Hint label={running || live ? "A build or release is running" : undefined}>
+                <Button disabled={running || live} onClick={() => setNewOpen(true)}>
+                  <Plus /> NEW RELEASE
+                </Button>
+              </Hint>
             </EmptyContent>
           </Empty>
         ) : (
           <div className="border">
-            <div className={cn("text-muted-foreground grid items-center gap-3 border-b px-3 py-2 text-[10px] font-semibold tracking-widest uppercase", COLUMNS)}>
+            <div className={cn("field-label grid items-center gap-3 border-b px-3 py-2", COLUMNS)}>
               <span>Release</span>
               <span>Type</span>
               <span>Date</span>
@@ -216,19 +221,25 @@ export function ReleasePage({ settings, rel, running, store, tierKeys, tierLabel
                   onClick={() => openRow(r.id)}
                   className={cn("hover:bg-muted/40 grid w-full items-center gap-3 border-b px-3 py-2 text-left text-xs last:border-b-0", COLUMNS)}
                 >
-                  <span className="truncate font-mono" title={r.label}>
-                    {r.label}
-                  </span>
+                  <Hint label={r.label}>
+                    <span className="truncate font-mono">
+                      {r.label}
+                    </span>
+                  </Hint>
                   <span className="font-semibold tracking-widest">{TYPE_LABEL[r.type]}</span>
                   <span className="text-muted-foreground tabular-nums">{new Date(r.startedAt).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span>
                   <span className={cn("truncate font-semibold tracking-widest uppercase", o.tone)}>{o.label}</span>
                   <span className="text-muted-foreground tabular-nums">{releaseDuration(r, now)}</span>
-                  <span className="truncate font-mono" title={branchText(r)}>
-                    {branchText(r)}
-                  </span>
-                  <span className="truncate font-mono" title={r.artifact?.deliveredName}>
-                    {r.artifact?.deliveredName ?? "-"}
-                  </span>
+                  <Hint label={branchText(r)}>
+                    <span className="truncate font-mono">
+                      {branchText(r)}
+                    </span>
+                  </Hint>
+                  <Hint label={r.artifact?.deliveredName}>
+                    <span className="truncate font-mono">
+                      {r.artifact?.deliveredName ?? "-"}
+                    </span>
+                  </Hint>
                 </button>
               );
             })}

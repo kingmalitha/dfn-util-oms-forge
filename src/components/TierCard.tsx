@@ -4,17 +4,17 @@ import { StatusBadge, STATUS_TONE } from "@/components/status";
 import type { GitInfo } from "@/lib/git";
 import type { TierResult } from "@/lib/runner";
 import { cn } from "@/lib/utils";
+import { Hint } from "@/components/Hint";
+import { formatDuration } from "@/lib/duration";
 
-export function formatDuration(ms?: number): string {
-  if (ms === undefined) return "-";
-  const s = Math.round(ms / 1000);
-  return s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`;
-}
+export { formatDuration };
 
-/** Running clock, e.g. 2:14. */
+/** Running clock, e.g. 2:14, or 1:02:14 from one hour up. */
 function formatClock(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  const sec = String(s % 60).padStart(2, "0");
+  if (s >= 3600) return `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}:${sec}`;
+  return `${Math.floor(s / 60)}:${sec}`;
 }
 
 interface Props {
@@ -29,14 +29,14 @@ interface Props {
   git?: GitInfo;
   /** Re-render each second while running so the duration ticks. */
   now: number;
-  /** Duration of the last passed run with the same command, if any. */
-  lastMs?: number;
 }
 
 export function TierCard({ label, path, role, selected, result, git, now }: Props) {
   const status = result?.status ?? "idle";
   const tone = STATUS_TONE[status];
   const duration = status === "running" && result?.startedAt ? now - result.startedAt : result?.durationMs;
+  // Unselected: body dims, the role title stays at full strength.
+  const dim = selected ? "" : "opacity-60";
   const running = status === "running";
   const elapsed = duration === undefined || status === "idle" || status === "skipped" ? "" : running ? formatClock(duration) : formatDuration(duration);
   return (
@@ -45,26 +45,28 @@ export function TierCard({ label, path, role, selected, result, git, now }: Prop
       className={cn(
         "bg-card relative min-w-0 flex-1 overflow-hidden border px-4 py-3 transition-colors",
         tone.ring,
-        !selected && "opacity-45",
       )}
     >
       {/* Left rail carries the state colour. */}
       <span className={cn("absolute inset-y-0 left-0 w-0.5", tone.dot)} aria-hidden />
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="panel-title">
+          <h2 className="panel-title truncate">
             {role}
-            {selected ? "" : " (not selected)"}
+            {selected ? "" : <span className="text-muted-foreground"> (not selected)</span>}
           </h2>
-          <div className="text-muted-foreground truncate text-sm" title={label}>
-            {label}
-          </div>
+          <Hint label={label}>
+            <div className={cn("text-muted-foreground truncate text-sm", dim)}>
+              {label}
+            </div>
+          </Hint>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className={cn("flex shrink-0 items-center gap-1.5", dim)}>
           <StatusBadge status={status} />
           <span className="text-muted-foreground min-w-14 text-xs tabular-nums">· {elapsed || "—"}</span>
         </div>
       </div>
+      <div className={dim}>
       <div className="mt-2 flex items-center gap-1">
         <PathText path={path} className="flex-1" />
         <CopyButton text={path} label="Copy folder path" />
@@ -74,19 +76,22 @@ export function TierCard({ label, path, role, selected, result, git, now }: Prop
       <div className="mt-2 flex min-h-4 items-center gap-2 text-xs">
         {result?.crashed && <span className="text-warning shrink-0">VM crash</span>}
         {result?.reason && status === "failed" && (
-          <span className="text-danger truncate" title={result.reason}>
-            {result.reason}
-          </span>
+          <Hint label={result.reason}>
+            <span className="text-danger truncate">
+              {result.reason}
+            </span>
+          </Hint>
         )}
+      </div>
       </div>
       {/* Thin progress line. */}
       <span className="bg-border absolute inset-x-0 bottom-0 h-px" aria-hidden />
       <span
         className={cn(
-          "absolute bottom-0 left-0 h-px",
+          "absolute bottom-0 left-0 h-px w-full origin-left transition-transform duration-300 ease-out",
           tone.dot,
-          status === "idle" || status === "skipped" ? "w-0" : "w-full",
-          status === "running" && "animate-pulse",
+          status === "idle" || status === "skipped" ? "scale-x-0" : "scale-x-100",
+          status === "running" && "animate-[pulse_1.6s_cubic-bezier(0.4,0,0.6,1)_infinite]",
         )}
         aria-hidden
       />
@@ -99,18 +104,22 @@ function GitLine({ git }: { git?: GitInfo }) {
   if (!git) return <div className="text-muted-foreground mt-2 min-h-5 text-xs">Reading git...</div>;
   if (!git.ok) {
     return (
-      <div className="text-muted-foreground mt-2 flex min-h-5 items-center gap-1.5 text-xs" title={git.error}>
-        <GitBranch className="size-3.5 shrink-0" /> <span className="truncate">Git unavailable{git.error ? `: ${git.error}` : ""}</span>
-      </div>
+      <Hint label={git.error}>
+        <div className="text-muted-foreground mt-2 flex min-h-5 items-center gap-1.5 text-xs">
+          <GitBranch className="size-3.5 shrink-0" /> <span className="truncate">Git unavailable{git.error ? `: ${git.error}` : ""}</span>
+        </div>
+      </Hint>
     );
   }
   const branch = git.branch || `detached @ ${git.hash ?? "?"}`;
   return (
     <div className="mt-2 flex min-h-5 items-center gap-1.5 text-xs">
       <GitBranch className="text-muted-foreground size-3.5 shrink-0" />
-      <span className="truncate font-mono" title={branch}>
-        {branch}
-      </span>
+      <Hint label={branch}>
+        <span className="truncate font-mono">
+          {branch}
+        </span>
+      </Hint>
     </div>
   );
 }

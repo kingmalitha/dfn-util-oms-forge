@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { NotifyView } from "./components/NotifyView";
+import { TooltipProvider } from "./components/ui/tooltip";
 import { initSplash } from "./lib/splash";
 import "./index.css";
 
@@ -12,6 +13,8 @@ else initSplash();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <ErrorBoundary>{notifyView ? <NotifyView /> : <App />}</ErrorBoundary>
+    <ErrorBoundary>
+      <TooltipProvider>{notifyView ? <NotifyView /> : <App />}</TooltipProvider>
+    </ErrorBoundary>
   </React.StrictMode>,
 );

@@ -1,25 +1,23 @@
-import { useState } from "react";
 import { AlertTriangle, ArrowDown, ArrowUp, Check, Copy, GitBranch, Play, XCircle } from "lucide-react";
 import { CopyButton } from "@/components/PathText";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { CheckReport } from "@/lib/versionCheck";
 import { shortFile, type VersionIssue } from "@/lib/versions";
 import { TIER_KEYS, tierRole, type TierKey } from "@/lib/settings";
+import { useCopied } from "@/lib/useCopied";
 import { cn } from "@/lib/utils";
+import { Hint } from "@/components/Hint";
 
 function CopyFix({ text }: { text: string }) {
-  const [done, setDone] = useState(false);
+  const [done, flash] = useCopied();
   return (
     <Button
       type="button"
       size="xs"
       variant="outline"
       onClick={() => {
-        void navigator.clipboard.writeText(text).then(() => {
-          setDone(true);
-          setTimeout(() => setDone(false), 1500);
-        });
+        void navigator.clipboard.writeText(text).then(flash);
       }}
     >
       {done ? <Check className="text-success" /> : <Copy />} {done ? "Copied" : "Copy fix"}
@@ -59,10 +57,12 @@ function IssueRow({ issue, onRunFrom, canRun }: { issue: VersionIssue; onRunFrom
       {issue.file && (
         <div className="flex items-center gap-1 text-xs">
           <span className="field-label w-20 shrink-0">Location</span>
-          <span className="min-w-0 truncate font-mono select-text" title={issue.file}>
-            {issue.kind === "stale-install" ? issue.file : shortFile(issue.file)}
-            {issue.line > 0 && `:${issue.line}`}
-          </span>
+          <Hint label={issue.file}>
+            <span className="min-w-0 truncate font-mono select-text">
+              {issue.kind === "stale-install" ? issue.file : shortFile(issue.file)}
+              {issue.line > 0 && `:${issue.line}`}
+            </span>
+          </Hint>
           <CopyButton text={issue.file} label="Copy file path" />
         </div>
       )}
@@ -96,9 +96,11 @@ function GitSection({ report }: { report: CheckReport }) {
               {!g ? (
                 <span className="text-muted-foreground">Not read</span>
               ) : !g.ok ? (
-                <span className="text-muted-foreground" title={g.error}>
-                  Git unavailable{g.error ? `: ${g.error}` : ""}
-                </span>
+                <Hint label={g.error}>
+                  <span className="text-muted-foreground">
+                    Git unavailable{g.error ? `: ${g.error}` : ""}
+                  </span>
+                </Hint>
               ) : (
                 <>
                   <span className="flex min-w-0 items-center gap-1.5 font-mono select-text">
@@ -108,20 +110,24 @@ function GitSection({ report }: { report: CheckReport }) {
                   <span className={g.tracked > 0 ? "text-warning" : "text-muted-foreground"}>{g.tracked} changed</span>
                   <span className="text-muted-foreground">{g.untracked} untracked</span>
                   {g.ahead !== undefined && g.behind !== undefined ? (
-                    <span className="flex gap-2 tabular-nums" title={g.baseRef}>
-                      <span className={g.ahead > 0 ? "" : "text-muted-foreground"}>
-                        <ArrowUp className="inline size-3" />
-                        {g.ahead}
+                    <Hint label={g.baseRef}>
+                      <span className="flex gap-2 tabular-nums">
+                        <span className={g.ahead > 0 ? "" : "text-muted-foreground"}>
+                          <ArrowUp className="inline size-3" />
+                          {g.ahead}
+                        </span>
+                        <span className={g.behind > 0 ? "text-warning" : "text-muted-foreground"}>
+                          <ArrowDown className="inline size-3" />
+                          {g.behind}
+                        </span>
                       </span>
-                      <span className={g.behind > 0 ? "text-warning" : "text-muted-foreground"}>
-                        <ArrowDown className="inline size-3" />
-                        {g.behind}
-                      </span>
-                    </span>
+                    </Hint>
                   ) : (
-                    <span className="text-muted-foreground" title={g.baseNote}>
-                      no base
-                    </span>
+                    <Hint label={g.baseNote}>
+                      <span className="text-muted-foreground">
+                        no base
+                      </span>
+                    </Hint>
                   )}
                   <span className="text-muted-foreground ml-auto font-mono select-text">
                     {g.hash ?? "?"}
@@ -205,7 +211,7 @@ export function VersionDialog({ open, mode, report, onRunAnyway, onCancel, onRun
               : "Git state of every tier and the version checks for the current tier selection. OMS Forge never edits POM files."}
           </DialogDescription>
         </DialogHeader>
-        <div className="min-h-0 flex-1 space-y-3 overflow-auto">
+        <DialogBody className="space-y-3">
           {!prerun && report && <GitSection report={report} />}
           {!prerun && report && <ChainSection report={report} />}
           {!prerun && <h3 className="panel-title">Issues</h3>}
@@ -215,7 +221,7 @@ export function VersionDialog({ open, mode, report, onRunAnyway, onCancel, onRun
             ))}
           </ul>
           {issues.length === 0 && <p className="text-muted-foreground text-sm">No problems found.</p>}
-        </div>
+        </DialogBody>
         <DialogFooter>
           <Button variant="outline" onClick={onCancel}>
             {prerun ? "Cancel" : "OK"}

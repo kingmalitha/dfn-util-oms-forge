@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { loadRun, type RunRecord } from "@/lib/history";
 import { showInExplorer } from "@/lib/openFolder";
 import { exportRunZip } from "@/lib/runExport";
+import { Hint } from "@/components/Hint";
 
 interface Props {
   /** The run, or its folder (loaded when exporting). */
@@ -39,9 +40,11 @@ export function ExportZipButton({ run, dir }: Props) {
       </Button>
       {done && (
         <span className="text-success flex min-w-0 items-center gap-2 text-xs">
-          <span className="min-w-0 truncate font-mono" title={done.path}>
-            Saved {done.path}
-          </span>
+          <Hint label={done.path}>
+            <span className="min-w-0 truncate font-mono">
+              Saved {done.path}
+            </span>
+          </Hint>
           <span className="text-muted-foreground shrink-0">
             ({done.files} files, {done.reports} report files)
           </span>

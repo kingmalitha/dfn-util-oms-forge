@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { AlertTriangle, Copy, ExternalLink, Play, X } from "lucide-react";
+import { Hint } from "@/components/Hint";
 import { Button } from "@/components/ui/button";
 import { openFailedTest, openFrame, type OpenResult } from "@/lib/ide";
 import { rerunCommand, type FailedTest } from "@/lib/reports";
@@ -55,10 +56,10 @@ export function TestDigest({ tiers, tierKeys, tierLabels, tierPaths, modeArgs, o
       type="button"
       onClick={onClearFilter}
       aria-label="Clear failed tests filter"
-      className="bg-secondary hover:bg-accent flex items-center gap-1.5 self-start border px-2 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+      className="bg-secondary hover:bg-accent flex max-w-full items-center gap-1.5 self-start border px-2 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-white/40"
     >
-      Filtered: {[filter.tier && tierRole(filter.tier), filter.module !== undefined && (filter.module || "(root)")].filter(Boolean).join(" · ")}
-      <X className="size-3" />
+      <span className="min-w-0 truncate">Filtered: {[filter.tier && tierRole(filter.tier), filter.module !== undefined && (filter.module || "(root)")].filter(Boolean).join(" · ")}</span>
+      <X className="size-3 shrink-0" />
     </button>
   );
   if (shown.length === 0) {
@@ -86,11 +87,11 @@ export function TestDigest({ tiers, tierKeys, tierLabels, tierPaths, modeArgs, o
         const d = r.digest;
         return (
           <div key={k} className="space-y-1.5">
-            <div className="flex items-baseline gap-2">
-              <h3 className="panel-title">{tierLabels[k]}</h3>
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <h3 className="panel-title min-w-0 truncate">{tierLabels[k]}</h3>
               {d && (
                 <span className="text-muted-foreground tabular-nums">
-                  {d.tests} tests, {d.failures} failures, {d.errors} errors, {d.skipped} skipped
+                  {(d.tests ?? 0).toLocaleString()} tests, {(d.failures ?? 0).toLocaleString()} failures, {(d.errors ?? 0).toLocaleString()} errors, {(d.skipped ?? 0).toLocaleString()} skipped
                 </span>
               )}
             </div>
@@ -102,9 +103,11 @@ export function TestDigest({ tiers, tierKeys, tierLabels, tierPaths, modeArgs, o
                 {r.crashFiles && r.crashFiles.length > 0 ? (
                   <ul className="text-muted-foreground mt-1 font-mono">
                     {r.crashFiles.map((f) => (
-                      <li key={f.copy} title={f.source}>
-                        {f.copy}
-                      </li>
+                      <Hint key={f.copy} label={f.source}>
+                        <li className="break-all">
+                          {f.copy}
+                        </li>
+                      </Hint>
                     ))}
                   </ul>
                 ) : (
@@ -116,60 +119,69 @@ export function TestDigest({ tiers, tierKeys, tierLabels, tierPaths, modeArgs, o
               const cmd = rerunCommand(t, tierPaths[k], modeArgs, offline, tierExtraArgs?.[k]);
               return (
                 <div key={i} className="hover:bg-secondary flex items-start gap-2 px-2 py-1.5">
-                  <div className="min-w-0 flex-1" title={t.trace}>
-                    {ide ? (
-                      <button
-                        type="button"
-                        className="text-danger text-left font-mono outline-none hover:underline focus-visible:underline"
-                        title="Open in IDE"
-                        onClick={() => show(openFailedTest(ide, tierPaths[k], t))}
-                      >
-                        {t.className}#{t.method}
-                      </button>
-                    ) : (
-                      <span className="text-danger font-mono">
-                        {t.className}#{t.method}
-                      </span>
-                    )}
-                    {t.module && <span className="text-muted-foreground"> [{t.module}]</span>}
-                    <div className="text-muted-foreground truncate">{t.message}</div>
-                    {ide && t.trace && (
-                      <details className="mt-1">
-                        <summary className="text-muted-foreground cursor-pointer select-none">Stack trace</summary>
-                        <pre className="mt-1 max-h-48 overflow-auto font-mono whitespace-pre-wrap">
-                          {t.trace.split("\n").map((line, j) => {
-                            const m = /^\s*at\s+([\w.$]+)\.[^\s(.]+\(\w+\.java:(\d+)\)/.exec(line);
-                            return m ? (
-                              <button
-                                key={j}
-                                type="button"
-                                className="block text-left outline-none hover:underline focus-visible:underline"
-                                title="Open in IDE"
-                                onClick={() => show(openFrame(ide, tierPaths[k], t.module, m[1], Number(m[2])))}
-                              >
-                                {line}
-                              </button>
-                            ) : (
-                              <div key={j}>{line}</div>
-                            );
-                          })}
-                        </pre>
-                      </details>
-                    )}
-                  </div>
+                  <Hint label={t.trace}>
+                    <div className="min-w-0 flex-1">
+                      {ide ? (
+                        <Hint label="Open in IDE">
+                          <button
+                            type="button"
+                            className="text-danger text-left font-mono [overflow-wrap:anywhere] outline-none hover:underline focus-visible:underline"
+                            onClick={() => show(openFailedTest(ide, tierPaths[k], t))}
+                          >
+                            {t.className}#{t.method}
+                          </button>
+                        </Hint>
+                      ) : (
+                        <span className="text-danger font-mono [overflow-wrap:anywhere]">
+                          {t.className}#{t.method}
+                        </span>
+                      )}
+                      {t.module && <span className="text-muted-foreground"> [{t.module}]</span>}
+                      <div className="text-muted-foreground truncate">{t.message}</div>
+                      {ide && t.trace && (
+                        <details className="mt-1">
+                          <summary className="text-muted-foreground cursor-pointer select-none">Stack trace</summary>
+                          <pre className="mt-1 max-h-48 overflow-auto font-mono whitespace-pre-wrap">
+                            {t.trace.split("\n").map((line, j) => {
+                              const m = /^\s*at\s+([\w.$]+)\.[^\s(.]+\(\w+\.java:(\d+)\)/.exec(line);
+                              return m ? (
+                                <Hint key={j} label="Open in IDE">
+                                  <button
+                                    type="button"
+                                    className="block text-left outline-none hover:underline focus-visible:underline"
+                                    onClick={() => show(openFrame(ide, tierPaths[k], t.module, m[1], Number(m[2])))}
+                                  >
+                                    {line}
+                                  </button>
+                                </Hint>
+                              ) : (
+                                <div key={j}>{line}</div>
+                              );
+                            })}
+                          </pre>
+                        </details>
+                      )}
+                    </div>
+                  </Hint>
                   {ide && (
-                    <Button size="icon" variant="ghost" className="size-7" aria-label="Open in IDE" title="Open in IDE" onClick={() => show(openFailedTest(ide, tierPaths[k], t))}>
-                      <ExternalLink />
-                    </Button>
+                    <Hint label="Open in IDE">
+                      <Button size="icon" variant="ghost" className="size-7" aria-label="Open in IDE" onClick={() => show(openFailedTest(ide, tierPaths[k], t))}>
+                        <ExternalLink />
+                      </Button>
+                    </Hint>
                   )}
                   {onRunTest && (
-                    <Button size="sm" variant="ghost" className="h-7" disabled={busy} title="Run only this test" onClick={() => onRunTest(k, t)}>
-                      <Play /> Run
-                    </Button>
+                    <Hint label="Run only this test">
+                      <Button size="sm" variant="ghost" className="h-7" disabled={busy} onClick={() => onRunTest(k, t)}>
+                        <Play /> Run
+                      </Button>
+                    </Hint>
                   )}
-                  <Button size="sm" variant="ghost" className="h-7" title={cmd} onClick={() => void navigator.clipboard.writeText(cmd)}>
-                    <Copy /> Copy rerun
-                  </Button>
+                  <Hint label={cmd}>
+                    <Button size="sm" variant="ghost" className="h-7" onClick={() => void navigator.clipboard.writeText(cmd)}>
+                      <Copy /> Copy rerun
+                    </Button>
+                  </Hint>
                 </div>
               );
             })}

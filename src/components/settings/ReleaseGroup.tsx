@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { Hint } from "@/components/Hint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -101,14 +102,15 @@ function StepsEditor() {
               >
                 <Plus /> Add step
               </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                title={rec ? "Removes every release override of this workspace except the destination folder" : "Resets all release defaults except the destination folder"}
-                onClick={resetAll}
-              >
-                {rec ? "Reset release to defaults" : "Reset release to factory values"}
-              </Button>
+              <Hint label={rec ? "Removes every release override of this workspace except the destination folder" : "Resets all release defaults except the destination folder"}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={resetAll}
+                >
+                  {rec ? "Reset release to defaults" : "Reset release to factory values"}
+                </Button>
+              </Hint>
             </div>
             {steps.length === 0 && <div className="text-warning text-xs">No steps: a release needs at least one.</div>}
             {steps.map((s, i) => {
@@ -141,15 +143,21 @@ function StepsEditor() {
                       ))}
                     </SelectContent>
                   </Select>
-                  <Button size="icon" variant="ghost" aria-label="Move up" title="Move up" disabled={i === 0} onClick={() => moveStep(i, -1)}>
-                    <ArrowUp />
-                  </Button>
-                  <Button size="icon" variant="ghost" aria-label="Move down" title="Move down" disabled={i === steps.length - 1} onClick={() => moveStep(i, 1)}>
-                    <ArrowDown />
-                  </Button>
-                  <Button size="icon" variant="ghost" aria-label="Remove step" title="Remove step" onClick={() => set(steps.filter((_, x) => x !== i))}>
-                    <Trash2 />
-                  </Button>
+                  <Hint label="Move up">
+                    <Button size="icon" variant="ghost" aria-label="Move up" disabled={i === 0} onClick={() => moveStep(i, -1)}>
+                      <ArrowUp />
+                    </Button>
+                  </Hint>
+                  <Hint label="Move down">
+                    <Button size="icon" variant="ghost" aria-label="Move down" disabled={i === steps.length - 1} onClick={() => moveStep(i, 1)}>
+                      <ArrowDown />
+                    </Button>
+                  </Hint>
+                  <Hint label="Remove step">
+                    <Button size="icon" variant="ghost" aria-label="Remove step" onClick={() => set(steps.filter((_, x) => x !== i))}>
+                      <Trash2 />
+                    </Button>
+                  </Hint>
                 </div>
               );
             })}
@@ -171,7 +179,7 @@ export const releaseGroup: SettingsGroupDef = {
         <>
           <SectionHead
             title="Steps"
-            desc="What a release does: the steps (a tier built with a build mode, in order). A release always builds with clean on, no module filter, no skipped packaging and no -T; tier extra args and the offline setting still apply."
+            desc="A release always builds with clean on, no module filter, no skipped packaging and no -T; tier extra args and the offline setting still apply."
           />
           <div className="bg-card space-y-4 border p-5">
             <ScopeHead suffix="release" />
@@ -185,7 +193,7 @@ export const releaseGroup: SettingsGroupDef = {
       label: "Artifact",
       render: () => (
         <>
-          <SectionHead title="Artifact" desc="The file a release delivers: the module that builds it and the pattern that finds it." />
+          <SectionHead title="Artifact" />
           <div className="bg-card space-y-4 border p-5">
             <ScopeHead suffix="artifact" />
             <div className="grid grid-cols-1 gap-3 md:grid-cols-[9rem_1fr_1fr]">
@@ -205,7 +213,7 @@ export const releaseGroup: SettingsGroupDef = {
                   </Select>
                 )}
               </Overridable>
-              <Overridable<string> path="release.artifact.module" label="Artifact module" hint="Module folder inside the tier.">
+              <Overridable<string> path="release.artifact.module" label="Artifact module">
                 {(v, set) => <Input value={v} onChange={(e) => set(e.target.value)} className="font-mono text-xs" placeholder="CustomPackage" />}
               </Overridable>
               <Overridable<string>
@@ -261,7 +269,7 @@ export const releaseGroup: SettingsGroupDef = {
       label: "Evidence / Templates",
       render: () => (
         <>
-          <SectionHead title="Evidence / Templates" desc="The evidence document written with each release, and the Word template of the release note." />
+          <SectionHead title="Evidence / Templates" />
           <div className="bg-card space-y-4 border p-5">
             <ScopeHead suffix="evidence" />
             <Overridable<EvidenceFormat[]> path="release.formats" label="Evidence format">
@@ -300,7 +308,7 @@ export const releaseGroup: SettingsGroupDef = {
         <>
           <SectionHead
             title="Branches"
-            desc="A MAIN release needs every tier on its main release branch. A HOTFIX release lets you pick a branch per tier from the local branches, filtered by a pattern. OMS Forge never fetches; it can switch to an existing local branch if you allow checkout in Settings > Git."
+            desc="OMS Forge never fetches; it can switch to an existing local branch if you allow checkout in Settings > Git."
           />
           <div className="bg-card space-y-4 border p-5">
             <ScopeHead suffix="branches" />
@@ -329,7 +337,6 @@ export const releaseGroup: SettingsGroupDef = {
         <>
           <SectionHead
             title="Release note"
-            desc="How the commit messages (TYPE | JIRA-ID | Title | AREA | ...) become the rows of the release note, and who is named in the revision history."
           />
           <div className="space-y-4">
             <div className="bg-card space-y-4 border p-5">

@@ -7,10 +7,11 @@ import { Switch } from "@/components/ui/switch";
 import { TIER_KEYS, basename, tierRole } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 import { Field, Overridable, PathInput, SectionHead, useSettingsCtx, type SettingsGroupDef } from "./shared";
+import { Hint } from "@/components/Hint";
 
 /** Shown in the defaults scope where a section only has workspace-specific content. */
 function ScopeNote({ children }: { children: string }) {
-  return <p className="text-muted-foreground border border-dashed border-[#262626] p-3 text-xs">{children}</p>;
+  return <p className="text-muted-foreground border border-dashed border-accent p-3 text-xs">{children}</p>;
 }
 
 /** The scope in words, for section descriptions. */
@@ -87,7 +88,7 @@ export const profilesGroup: SettingsGroupDef = {
         <>
           <SectionHead
             title="Workspaces"
-            desc="A workspace is a name and the three tier folders (built in this order). Everything else comes from the defaults; switch the scope at the top to the DEFAULTS or to a workspace to edit them. A workspace only stores the fields it overrides."
+            desc="A workspace only stores the fields it overrides; the rest comes from the defaults."
             action={
               <Button size="sm" variant="outline" onClick={openWizard}>
                 <Plus /> Add workspace
@@ -114,24 +115,26 @@ export const profilesGroup: SettingsGroupDef = {
                     >
                       {active ? "Active workspace" : "Make active"}
                     </Button>
-                    <Button
-                      variant="ghost"
-                      disabled={count === 0}
-                      title="Remove every override of this workspace"
-                      onClick={() => setProfile(p.id, (x) => void (x.overrides = {}))}
-                    >
-                      Clear overrides
-                    </Button>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label="Delete workspace"
-                      title={draft.profiles.length <= 1 ? "At least one workspace is required" : "Delete workspace"}
-                      disabled={draft.profiles.length <= 1}
-                      onClick={() => removeProfile(p.id)}
-                    >
-                      <Trash2 />
-                    </Button>
+                    <Hint label="Remove every override of this workspace" wrap>
+                      <Button
+                        variant="ghost"
+                        disabled={count === 0}
+                        onClick={() => setProfile(p.id, (x) => void (x.overrides = {}))}
+                      >
+                        Clear overrides
+                      </Button>
+                    </Hint>
+                    <Hint label={draft.profiles.length <= 1 ? "At least one workspace is required" : "Delete workspace"} wrap>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label="Delete workspace"
+                        disabled={draft.profiles.length <= 1}
+                        onClick={() => removeProfile(p.id)}
+                      >
+                        <Trash2 />
+                      </Button>
+                    </Hint>
                   </div>
                 </div>
               );
@@ -145,7 +148,7 @@ export const profilesGroup: SettingsGroupDef = {
       label: "JDK",
       render: () => (
         <>
-          <SectionHead title="JDK" desc="The JDK a build uses, picked from the JDK list (Settings > JDKs)." />
+          <SectionHead title="JDK" />
           <div className="bg-card space-y-4 border p-5">
             <ScopeTitle prefix="JDK" />
             <JdkField />
@@ -158,7 +161,7 @@ export const profilesGroup: SettingsGroupDef = {
       label: "Tier folders",
       render: () => (
         <>
-          <SectionHead title="Tier folders" desc="The Maven project folder of each tier, an optional label, and extra Maven args appended to every build of that tier." />
+          <SectionHead title="Tier folders" />
           <TiersEditor />
         </>
       ),
@@ -168,7 +171,7 @@ export const profilesGroup: SettingsGroupDef = {
       label: "Versions & Git",
       render: () => (
         <>
-          <SectionHead title="Versions & Git" desc="Where the version check reads each tier's versions in the pom, and the branches used for the ahead/behind check." />
+          <SectionHead title="Versions & Git" />
           <div className="bg-card border p-5">
             <div className="mb-3 flex items-center justify-between gap-4">
               <ScopeTitle prefix="Versions" />
@@ -178,13 +181,13 @@ export const profilesGroup: SettingsGroupDef = {
             </div>
             <Separator className="mb-4" />
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-              <Overridable<string> path="versionCheck.ownVersionPath" label="Own version path" hint="In each tier's root pom.xml.">
+              <Overridable<string> path="versionCheck.ownVersionPath" label="Own version path">
                 {(v, set) => <Input value={v} onChange={(e) => set(e.target.value)} className="font-mono text-xs" placeholder="project/version" />}
               </Overridable>
-              <Overridable<string> path="versionCheck.parentVersionPath" label="Parent version path" hint="Compared with the lower tier's own version.">
+              <Overridable<string> path="versionCheck.parentVersionPath" label="Parent version path">
                 {(v, set) => <Input value={v} onChange={(e) => set(e.target.value)} className="font-mono text-xs" placeholder="project/parent/version" />}
               </Overridable>
-              <Overridable<string> path="versionCheck.parentArtifactPath" label="Parent artifact path" hint="Names the lower tier's artifact (its groupId is the sibling element).">
+              <Overridable<string> path="versionCheck.parentArtifactPath" label="Parent artifact path">
                 {(v, set) => <Input value={v} onChange={(e) => set(e.target.value)} className="font-mono text-xs" placeholder="project/parent/artifactId" />}
               </Overridable>
               <Overridable<string> path="baseBranch" label="Base branch" hint="Ahead/behind uses origin/<branch> from the last fetch; nothing is fetched.">

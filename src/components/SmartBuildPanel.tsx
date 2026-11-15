@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronRight, RefreshCw } from "lucide-react";
+import { Hint } from "@/components/Hint";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { listRuns } from "@/lib/history";
@@ -77,7 +78,7 @@ export function SmartBuildPanel({ profile, running, currentTiers, onApply }: Pro
     <div className="flex flex-col gap-2 px-5 py-2">
       <div className="flex items-center gap-3">
         <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="panel-title flex shrink-0 items-center gap-2 outline-none">
-          <ChevronRight className={cn("size-3.5 transition-transform", open && "rotate-90")} />
+          <ChevronRight className={cn("size-3.5 transition-transform duration-200 ease-out", open && "rotate-90")} />
           Smart build
         </button>
         <span className="text-muted-foreground min-w-0 truncate text-xs">
@@ -90,9 +91,11 @@ export function SmartBuildPanel({ profile, running, currentTiers, onApply }: Pro
               Apply
             </Button>
           )}
-          <Button size="icon-xs" variant="outline" aria-label="Refresh" title="Refresh" disabled={loading || running} onClick={() => void refresh()}>
-            <RefreshCw className={cn(loading && "animate-spin")} />
-          </Button>
+          <Hint label="Refresh">
+            <Button size="icon-xs" variant="outline" aria-label="Refresh" disabled={loading || running} onClick={() => void refresh()}>
+              <RefreshCw className={cn(loading && "animate-spin")} />
+            </Button>
+          </Hint>
         </div>
       </div>
 
@@ -104,21 +107,23 @@ export function SmartBuildPanel({ profile, running, currentTiers, onApply }: Pro
             const t = result.tiers[k];
             return (
               <div key={k} className="bg-secondary flex min-w-0 flex-col gap-1 px-3 py-2.5">
-                <div className="flex items-center gap-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2">
                   <span className="text-xs font-semibold tracking-widest uppercase">{tierRole(k)}</span>
                   <span className={cn("text-[10px] font-semibold tracking-widest uppercase", TONE[t.change])}>
-                    {t.change === "changed" ? `Changed (${t.files.length} file${t.files.length === 1 ? "" : "s"})` : t.change === "unchanged" ? "Unchanged" : "Unknown"}
+                    {t.change === "changed" ? `Changed (${t.files.length.toLocaleString()} file${t.files.length === 1 ? "" : "s"})` : t.change === "unchanged" ? "Unchanged" : "Unknown"}
                   </span>
                   <span className={cn("ml-auto text-[10px] font-semibold tracking-widest uppercase", t.build ? "text-foreground" : "text-muted-foreground")}>
                     {t.build ? "Build" : "Skip"}
                   </span>
                 </div>
-                <span className="text-muted-foreground text-xs">{t.reason}</span>
+                <span className="text-muted-foreground text-xs break-words">{t.reason}</span>
                 {t.change === "changed" && (
-                  <span className="font-mono text-xs break-words" title={t.files.slice(0, 40).join("\n")}>
-                    {t.modules.length > 0 ? t.modules.join(", ") : "(no module)"}
-                    {t.rootChanged && <span className="text-muted-foreground"> + files outside modules (root)</span>}
-                  </span>
+                  <Hint label={t.files.join("\n")}>
+                    <span className="font-mono text-xs break-words">
+                      {t.modules.length > 0 ? t.modules.join(", ") : "(no module)"}
+                      {t.rootChanged && <span className="text-muted-foreground"> + files outside modules (root)</span>}
+                    </span>
+                  </Hint>
                 )}
               </div>
             );
@@ -127,13 +132,12 @@ export function SmartBuildPanel({ profile, running, currentTiers, onApply }: Pro
       )}
 
       {result && open && (
-        <label
-          className="flex items-center gap-2"
-          title="Limit a changed tier to its changed modules (-pl, with -am). Modules in the same tier that depend on them are not rebuilt, so leave this off when unsure."
-        >
-          <Switch checked={narrow} disabled={running || !narrowable} onCheckedChange={setNarrow} />
-          <span className="field-label">Also pick changed modules</span>
-        </label>
+        <Hint label="Limit a changed tier to its changed modules (-pl, with -am). Modules in the same tier that depend on them are not rebuilt, so leave this off when unsure.">
+          <label className="flex items-center gap-2">
+            <Switch checked={narrow} disabled={running || !narrowable} onCheckedChange={setNarrow} />
+            <span className="field-label">Also pick changed modules</span>
+          </label>
+        </Hint>
       )}
     </div>
   );

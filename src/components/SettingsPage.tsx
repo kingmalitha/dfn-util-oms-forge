@@ -1,3 +1,4 @@
+import { PanelHeader } from "@/components/PanelHeader";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,7 +19,7 @@ interface Props {
   tabRequest?: { tab: string; section?: string; n: number };
 }
 
-// Saving remounts the page (App keys it by the stored settings); these keep the place across that.
+// Section/scope survive leaving and re-entering the page.
 let lastGroup = DEFAULT_GROUP;
 let lastScope = DEFAULTS_SCOPE;
 let handledRequest = 0;
@@ -38,6 +39,17 @@ export function SettingsPage({ settings, onSave, tabRequest, busy = false }: Pro
   const [scopeId, setScopeId] = useState(lastScope);
   const [wizard, setWizard] = useState(false);
   const dirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(settings), [draft, settings]);
+
+  // Re-seed the draft when the stored settings change, unless the user has unsaved edits (or it was our own save).
+  const prevSettings = useRef(settings);
+  const justSaved = useRef(false);
+  useEffect(() => {
+    const prev = prevSettings.current;
+    if (prev === settings) return;
+    prevSettings.current = settings;
+    setDraft((d) => (justSaved.current || JSON.stringify(d) === JSON.stringify(prev) ? structuredClone(settings) : d));
+    justSaved.current = false;
+  }, [settings]);
 
   const current = SETTINGS_GROUPS.find((g) => g.id === group) ?? SETTINGS_GROUPS[0];
 
@@ -160,6 +172,7 @@ export function SettingsPage({ settings, onSave, tabRequest, busy = false }: Pro
         git: draft.git,
         ide: draft.ide,
       });
+      justSaved.current = true;
       setSaved(true);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -176,15 +189,41 @@ export function SettingsPage({ settings, onSave, tabRequest, busy = false }: Pro
     <div className="flex min-h-0 flex-1">
       <SettingsNav groups={SETTINGS_GROUPS} activeGroup={current.id} activeSection={section} onSelect={goTo} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex min-h-12 flex-wrap items-center gap-3 border-b border-[#1f1f1f] px-6 py-2">
-          <h1 className="panel-title text-muted-foreground truncate">
-            <span className="text-foreground">{current.label}</span>
-            {sectionLabel && <span> › {sectionLabel}</span>}
-          </h1>
+        <PanelHeader
+          as="h1"
+          className="min-h-12 border-hairline px-6 py-2"
+          titleClassName="text-muted-foreground truncate"
+          title={
+            <>
+              <span className="text-foreground">{current.label}</span>
+              {sectionLabel && <span> › {sectionLabel}</span>}
+            </>
+          }
+          actions={
+            <div className="flex items-center gap-3">
+              {err && <span className="text-danger text-sm">{err}</span>}
+              {saved && !dirty && <span className="text-success text-sm">Saved</span>}
+              {dirty && <Badge variant="warning">Unsaved changes</Badge>}
+              <Button
+                variant="ghost"
+                disabled={!dirty}
+                onClick={() => {
+                  setDraft(structuredClone(settings));
+                  setSaved(false);
+                }}
+              >
+                Revert
+              </Button>
+              <Button disabled={!dirty} onClick={() => void save()}>
+                Save changes
+              </Button>
+            </div>
+          }
+        >
           <div className="flex items-center gap-2">
             <span className="field-label">Editing</span>
             <Select value={scope} onValueChange={setScope}>
-              <SelectTrigger aria-label="Settings scope" className="h-8 min-w-40 border border-[#262626] bg-[#111] px-3 py-0 text-xs font-semibold tracking-wider uppercase">
+              <SelectTrigger aria-label="Settings scope" size="sm" className="min-w-40 border border-accent bg-surface-input px-3 py-0 text-xs font-semibold tracking-wider uppercase">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -197,25 +236,7 @@ export function SettingsPage({ settings, onSave, tabRequest, busy = false }: Pro
               </SelectContent>
             </Select>
           </div>
-          <div className="ml-auto flex items-center gap-3">
-            {err && <span className="text-danger text-sm">{err}</span>}
-            {saved && !dirty && <span className="text-success text-sm">Saved</span>}
-            {dirty && <Badge variant="warning">Unsaved changes</Badge>}
-            <Button
-              variant="ghost"
-              disabled={!dirty}
-              onClick={() => {
-                setDraft(structuredClone(settings));
-                setSaved(false);
-              }}
-            >
-              Revert
-            </Button>
-            <Button disabled={!dirty} onClick={() => void save()}>
-              Save changes
-            </Button>
-          </div>
-        </div>
+        </PanelHeader>
         <div ref={scroller} className="min-h-0 flex-1 overflow-auto px-6 pt-6">
           <div className="max-w-[1100px] space-y-10 pb-[60vh]">
             <SettingsContext.Provider value={ctx}>

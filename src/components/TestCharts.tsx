@@ -1,15 +1,18 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { PanelHeader } from "@/components/PanelHeader";
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { TestFilter } from "@/components/TestDigest";
-import { formatDuration } from "@/components/TierCard";
+import { formatDuration } from "@/lib/duration";
 import type { ModuleStat, SlowTest } from "@/lib/reports";
 import type { TierResult } from "@/lib/runner";
 import { tierRole, type TierKey } from "@/lib/settings";
 import { cn } from "@/lib/utils";
+import { Hint } from "@/components/Hint";
 
 const TOP = 10;
 const ALL = "__all__";
+const SHOW_CAP = 200;
 
 type TierMap = Partial<Record<TierKey, TierResult>>;
 
@@ -28,16 +31,21 @@ const SEG_STYLE: Record<SegKey, { bg: string; name: string }> = {
   skipped: { bg: "bg-muted-foreground/50", name: "skipped" },
 };
 
-const fmt = (n: number) => n.toLocaleString();
-const passedOf = (c: Counts) => Math.max(0, c.tests - c.failures - c.errors - c.skipped);
+const fmt = (n?: number) => (n ?? 0).toLocaleString();
+const passedOf = (c: Counts) => Math.max(0, (c.tests ?? 0) - (c.failures ?? 0) - (c.errors ?? 0) - (c.skipped ?? 0));
 const segments = (c: Counts): [SegKey, number][] => [
   ["passed", passedOf(c)],
-  ["failed", c.failures],
-  ["errors", c.errors],
-  ["skipped", c.skipped],
+  ["failed", c.failures ?? 0],
+  ["errors", c.errors ?? 0],
+  ["skipped", c.skipped ?? 0],
 ];
 const countsText = (c: Counts) => `${fmt(c.tests)} run · ${fmt(c.failures)} failed · ${fmt(c.errors)} errors · ${fmt(c.skipped)} skipped`;
-const pct = (n: number, total: number) => (total > 0 ? `${((n / total) * 100).toFixed(n === total || n === 0 ? 0 : 1)}%` : "0%");
+const pct = (n: number, total: number) => {
+  if (!(total > 0)) return "0%";
+  const p = (n / total) * 100;
+  if (n > 0 && p < 0.1) return "<0.1%";
+  return `${p.toFixed(n === total || n === 0 ? 0 : 1)}%`;
+};
 const moduleName = (m: string) => m || "(root)";
 
 interface BarProps {
@@ -55,19 +63,20 @@ function StackedBar({ counts, widthPct = 100, thin, onSelect, name }: BarProps) 
   return (
     <div className={cn("bg-secondary flex w-full", thin ? "h-2" : "h-3.5")}>
       <div className="flex h-full" style={{ width: `${widthPct}%` }}>
-        {segments(counts).map(([key, n]) => {
-          if (n <= 0) return null;
+        {(() => {
+          const segs = segments(counts).filter(([, n]) => n > 0);
+          return segs.map(([key, n], idx) => {
           const s = SEG_STYLE[key];
           const clickable = !!onSelect && (key === "failed" || key === "errors");
           const label = `${name}: ${fmt(n)} ${s.name} (${pct(n, counts.tests)})`;
           const cls = cn("group relative h-full min-w-[2px] outline-none", s.bg);
+          const edge = idx === 0 ? "left-0" : idx === segs.length - 1 ? "right-0" : "left-1/2 -translate-x-1/2";
           const tip = (
             <span
               role="tooltip"
-              className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-1.5 hidden -translate-x-1/2 border border-[#2a2a2a] bg-[#1a1a1a] px-2.5 py-1.5 text-xs whitespace-nowrap text-[#e5e5e5] tabular-nums shadow-md shadow-black/40 group-hover:block group-focus-visible:block"
+              className={cn("pointer-events-none absolute bottom-full z-10 mb-1.5 hidden border border-surface-line bg-surface-active px-2.5 py-1.5 text-xs whitespace-nowrap text-nav-active tabular-nums shadow-md shadow-black/40 group-hover:block group-focus-visible:block", edge)}
             >
-              <span className="text-[#a3a3a3]">{name}</span>
-              <br />
+              <span className="text-muted-foreground block max-w-[20rem] truncate">{name}</span>
               {fmt(n)} {s.name} · {pct(n, counts.tests)} of {fmt(counts.tests)}
             </span>
           );
@@ -87,7 +96,8 @@ function StackedBar({ counts, widthPct = 100, thin, onSelect, name }: BarProps) 
               {tip}
             </span>
           );
-        })}
+          });
+        })()}
       </div>
     </div>
   );
@@ -96,10 +106,7 @@ function StackedBar({ counts, widthPct = 100, thin, onSelect, name }: BarProps) 
 function Panel({ title, label, children, header }: { title: string; label: string; children: ReactNode; header?: ReactNode }) {
   return (
     <section aria-label={label} className="bg-card flex shrink-0 flex-col border">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-5 py-3">
-        <h2 className="panel-title">{title}</h2>
-        {header && <div className="ml-auto">{header}</div>}
-      </div>
+      <PanelHeader title={title} actions={header} />
       {children}
     </section>
   );
@@ -129,12 +136,14 @@ export function TestTierBars({ tiers, tierKeys, tierLabels, tierPaths, compact, 
       {tierKeys.map((k) => {
         const d = tiers[k]?.digest;
         const title = tierPaths?.[k] || tierLabels[k];
-        const has = !!d && d.tests > 0;
+        const has = !!d && (d.tests ?? 0) > 0;
         return (
           <li key={k} className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 text-xs min-[720px]:grid-cols-[4.5rem_minmax(0,1fr)_auto]">
-            <span className="field-label" title={title}>
-              {tierRole(k)}
-            </span>
+            <Hint label={title}>
+              <span className="field-label">
+                {tierRole(k)}
+              </span>
+            </Hint>
             {has ? (
               <>
                 <StackedBar counts={d} thin={compact} name={`${tierRole(k)} (${tierLabels[k]})`} onSelect={onFilter ? () => onFilter({ tier: k }) : undefined} />
@@ -172,6 +181,7 @@ interface ModuleRow extends ModuleStat {
 export function TestModuleBars({ tiers, tierKeys, tierLabels, onFilter }: ModuleBarsProps) {
   const [tab, setTab] = useState<string>(ALL);
   const [showAll, setShowAll] = useState(false);
+  const [more, setMore] = useState(1);
 
   const all = useMemo<ModuleRow[]>(
     () => tierKeys.flatMap((k) => (tiers[k]?.digest?.modules ?? []).map((m) => ({ ...m, tier: k }))),
@@ -184,11 +194,14 @@ export function TestModuleBars({ tiers, tierKeys, tierLabels, onFilter }: Module
     () =>
       all
         .filter((r) => active === ALL || r.tier === active)
-        .sort((a, b) => b.failures + b.errors - (a.failures + a.errors) || b.skipped - a.skipped || b.tests - a.tests || a.module.localeCompare(b.module)),
+        .sort(
+          (a, b) =>
+            (b.failures ?? 0) + (b.errors ?? 0) - ((a.failures ?? 0) + (a.errors ?? 0)) || (b.skipped ?? 0) - (a.skipped ?? 0) || (b.tests ?? 0) - (a.tests ?? 0) || (a.module ?? "").localeCompare(b.module ?? ""),
+        ),
     [all, active],
   );
-  const shown = showAll ? rows : rows.slice(0, TOP);
-  const max = Math.max(1, ...rows.map((r) => r.tests));
+  const shown = showAll ? rows.slice(0, SHOW_CAP * more) : rows.slice(0, TOP);
+  const max = rows.reduce((m, r) => Math.max(m, r.tests ?? 0), 1);
 
   const header =
     all.length > 0 ? (
@@ -198,9 +211,11 @@ export function TestModuleBars({ tiers, tierKeys, tierLabels, onFilter }: Module
             All
           </TabsTrigger>
           {tabTiers.map((k) => (
-            <TabsTrigger key={k} value={k} className="px-3 py-0.5" title={tierLabels[k]}>
-              {tierRole(k)}
-            </TabsTrigger>
+            <Hint key={k} label={tierLabels[k]}>
+              <TabsTrigger value={k} className="px-3 py-0.5">
+                {tierRole(k)}
+              </TabsTrigger>
+            </Hint>
           ))}
         </TabsList>
       </Tabs>
@@ -218,6 +233,7 @@ export function TestModuleBars({ tiers, tierKeys, tierLabels, onFilter }: Module
         </div>
       ) : (
         <div className="flex flex-col gap-1 px-5 py-4">
+          <div className={cn("flex flex-col gap-1", showAll && "max-h-[28rem] overflow-y-auto")}>
           {shown.map((r) => {
             const name = active === ALL ? `${tierRole(r.tier)} ${moduleName(r.module)}` : moduleName(r.module);
             const full = `${tierRole(r.tier)} (${tierLabels[r.tier]}) ${moduleName(r.module)}`;
@@ -230,22 +246,37 @@ export function TestModuleBars({ tiers, tierKeys, tierLabels, onFilter }: Module
                 onClick={onFilter ? () => onFilter({ tier: r.tier, module: r.module }) : undefined}
                 className="hover:bg-secondary grid grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto] items-center gap-3 px-2 py-1 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-white/40"
               >
-                <span className="truncate font-mono" title={full}>
-                  {name}
-                </span>
-                <StackedBar counts={r} widthPct={(r.tests / max) * 100} name={full} />
-                <span className="text-muted-foreground w-44 text-right tabular-nums">
+                <Hint label={full}>
+                  <span className="truncate font-mono">
+                    {name}
+                  </span>
+                </Hint>
+                <StackedBar counts={r} widthPct={((r.tests ?? 0) / max) * 100} name={full} />
+                <span className="text-muted-foreground min-w-44 text-right whitespace-nowrap tabular-nums">
                   {fmt(r.tests)} run
-                  {r.failures + r.errors > 0 && <span className="text-danger"> · {fmt(r.failures + r.errors)} failed</span>}
-                  {r.skipped > 0 && ` · ${fmt(r.skipped)} skipped`}
+                  {(r.failures ?? 0) + (r.errors ?? 0) > 0 && <span className="text-danger"> · {fmt((r.failures ?? 0) + (r.errors ?? 0))} failed</span>}
+                  {(r.skipped ?? 0) > 0 && ` · ${fmt(r.skipped)} skipped`}
                 </span>
               </button>
             );
           })}
+          </div>
+          {showAll && rows.length > shown.length && (
+            <button
+              type="button"
+              onClick={() => setMore((v) => v + 1)}
+              className="text-muted-foreground hover:text-foreground self-start px-2 py-1 text-xs outline-none hover:underline focus-visible:underline"
+            >
+              Show more ({rows.length - shown.length} left)
+            </button>
+          )}
           {rows.length > TOP && (
             <button
               type="button"
-              onClick={() => setShowAll((v) => !v)}
+              onClick={() => {
+                setShowAll((v) => !v);
+                setMore(1);
+              }}
               className="text-muted-foreground hover:text-foreground self-start px-2 py-1 text-xs outline-none hover:underline focus-visible:underline"
             >
               {showAll ? `Show top ${TOP}` : `Show all (${rows.length})`}
@@ -277,6 +308,7 @@ interface SlowRow {
 
 /** Sub-second times in ms, under 10s with one decimal, otherwise as formatDuration. */
 function fmtTime(ms: number): string {
+  if (!Number.isFinite(ms)) return "-";
   if (ms < 1000) return `${Math.round(ms)} ms`;
   if (ms < 10_000) return `${(ms / 1000).toFixed(1)} s`;
   return formatDuration(ms);
@@ -313,7 +345,7 @@ export function SlowestTests({ tiers, tierKeys, tierLabels }: SlowestProps) {
     }
     return [...m.values()].sort((a, b) => b.timeMs - a.timeMs).slice(0, TOP);
   }, [all, active, by]);
-  const max = Math.max(1, ...rows.map((r) => r.timeMs));
+  const max = rows.reduce((m, r) => Math.max(m, r.timeMs || 0), 1);
 
   const header =
     all.length > 0 ? (
@@ -334,9 +366,11 @@ export function SlowestTests({ tiers, tierKeys, tierLabels }: SlowestProps) {
               All
             </TabsTrigger>
             {tabTiers.map((k) => (
-              <TabsTrigger key={k} value={k} className="px-3 py-0.5" title={tierLabels[k]}>
-                {tierRole(k)}
-              </TabsTrigger>
+              <Hint key={k} label={tierLabels[k]}>
+                <TabsTrigger value={k} className="px-3 py-0.5">
+                  {tierRole(k)}
+                </TabsTrigger>
+              </Hint>
             ))}
           </TabsList>
         </Tabs>
@@ -363,31 +397,30 @@ export function SlowestTests({ tiers, tierKeys, tierLabels }: SlowestProps) {
             const extra = by === "classes" ? ` · ${r.count} test${r.count === 1 ? "" : "s"}` : "";
             const label = `${i + 1}. ${full}, ${tierRole(r.tier)} ${moduleName(r.module)}, ${fmtTime(r.timeMs)}${r.status === "passed" ? "" : `, ${r.status}`}`;
             return (
-              <li
-                key={r.key}
-                tabIndex={0}
-                aria-label={label}
-                title={`${full}
-${tierRole(r.tier)} (${tierLabels[r.tier]}) ${moduleName(r.module)}${extra}`}
-                className="hover:bg-secondary grid grid-cols-[minmax(0,16rem)_minmax(0,1fr)_4.5rem] items-center gap-3 px-2 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-white/40"
-              >
-                <span className="flex min-w-0 flex-col">
-                  <span className="flex items-center gap-1.5">
-                    {r.status !== "passed" && (
-                      <span aria-hidden className={cn("inline-block size-2 shrink-0 rounded-full", r.status === "failed" ? "bg-danger" : "bg-muted-foreground/50")} />
-                    )}
-                    <span className="truncate font-mono">{name}</span>
+              <Hint key={r.key} label={`${full}
+${tierRole(r.tier)} (${tierLabels[r.tier]}) ${moduleName(r.module)}${extra}`}>
+                <li
+                  aria-label={label}
+                  className="hover:bg-secondary grid grid-cols-[minmax(0,16rem)_minmax(0,1fr)_4.5rem] items-center gap-3 px-2 py-1 text-xs"
+                >
+                  <span className="flex min-w-0 flex-col">
+                    <span className="flex items-center gap-1.5">
+                      {r.status !== "passed" && (
+                        <span aria-hidden className={cn("inline-block size-2 shrink-0 rounded-full", r.status === "failed" ? "bg-danger" : "bg-muted-foreground/50")} />
+                      )}
+                      <span className="truncate font-mono">{name}</span>
+                    </span>
+                    <span className="text-muted-foreground truncate">
+                      {where}
+                      {extra}
+                    </span>
                   </span>
-                  <span className="text-muted-foreground truncate">
-                    {where}
-                    {extra}
+                  <span className="bg-secondary flex h-3.5 w-full" aria-hidden>
+                    <span className="bg-muted-foreground/60 h-full" style={{ width: `${(r.timeMs / max) * 100}%` }} />
                   </span>
-                </span>
-                <span className="bg-secondary flex h-3.5 w-full" aria-hidden>
-                  <span className="bg-muted-foreground/60 h-full motion-safe:transition-[width]" style={{ width: `${(r.timeMs / max) * 100}%` }} />
-                </span>
-                <span className="text-right tabular-nums">{fmtTime(r.timeMs)}</span>
-              </li>
+                  <span className="text-right tabular-nums">{fmtTime(r.timeMs)}</span>
+                </li>
+              </Hint>
             );
           })}
         </ul>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { readTextFile } from "@tauri-apps/plugin-fs";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Field, PathInput } from "@/components/settings/shared";
@@ -88,10 +88,10 @@ export function WorkspaceWizard({ open, onOpenChange, settings, onCreate }: Prop
         <DialogHeader>
           <DialogTitle>Add workspace</DialogTitle>
           <DialogDescription>
-            A name and the three tier folders. Everything else is inherited from the defaults; only the suggestions you accept below are stored as overrides.
+            Only the suggestions you accept below are stored as overrides.
           </DialogDescription>
         </DialogHeader>
-        <div className="min-h-0 space-y-4 overflow-auto">
+        <DialogBody className="space-y-4">
           <Field label="Workspace name">
             <Input value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
@@ -159,7 +159,7 @@ export function WorkspaceWizard({ open, onOpenChange, settings, onCreate }: Prop
               })}
             </div>
           )}
-        </div>
+        </DialogBody>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             Cancel

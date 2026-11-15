@@ -319,3 +319,56 @@ C3 (offline fallback) and C4 (automatic smart build from `git diff`) were remove
 - [x] **Ask when generating**: the Notes editor (GENERATE step) and the Release note panel show a "Template inputs" section with one field per ask placeholder. Answers are saved with the draft (`NoteDraft.inputs`) or the release record (`noteInputs`), and the last answers of a workspace prefill the next note (localStorage `oms-forge.noteInputs`), then the row's default.
 - [x] Migration: `normalizeRelease` normalizes `note.mapping` and `note.variables` (missing = no rows, no variables).
 - Limitations: only the default `{ }` delimiters are scanned; a placeholder expression (`{a.b}`, filters) is shown as its raw text; nested sections show their inner tags under the outermost section only; sections inside a section are listed as their own top-level rows; the mapping rows are an array (not a tag-keyed record) so a workspace override replaces them as a whole; the preview is shown in Explorer, not opened in Word; the docxtemplater InspectModule needs `lodash`, which is not installed, so the tags are read by scanning the template text instead.
+
+## UI audit, pass 1 (implemented, awaiting try-out)
+
+- [x] **Settings page** no longer remounts on save (App's `key` removed). The draft re-seeds from the stored settings only after our own save or when it has no unsaved edits, so scroll, section, search and the Saved flag survive.
+- [x] **Stepper**: the active step stays focusable (click ignored, `aria-current`), focus ring and hover colour, truncating labels.
+- [x] **Dialogs**: `DialogContent` clips overflow; new `DialogBody` (scrolling body) used by VersionDialog, WorkspaceWizard, RerunFailed, CreateRelease (switch-branch and checks dialogs) and the Clear data dialog; close button is a 32px hit area with hover background.
+- [x] **Log search**: Escape clears a non-empty query first (and stops there), otherwise passes through (maximized log, dialogs). Z-index scale documented in `index.css` (chart tooltip 10, maximized log 20, overlays 50); chart tooltips aligned to 10.
+- [x] **Charts**: Test charts tooltip clamps at the first/last segment and truncates long names; BuildTrendChart tooltip is clamped inside the chart and measured, the per-run hit rects are mouse-only and the chart is one focusable group (ArrowLeft/Right move the hovered run, Enter/Space open it); SVG text >= 10px; SVG colours use `var(--chart-N)`, `--accent`, `--primary`.
+- [x] **Tab stops**: slowest-test rows no longer take focus.
+- [x] **Top bar**: workspace select and Java badge truncate (title on the inner text).
+- [x] **Sidebar**: Ctrl+1..8 ignored when the event is handled or a dialog is open; active tile has a 2px left rail; status dots are `role="img"`; active/inactive classes shared with the settings nav through `components/navTile.ts`.
+- [x] **Notify popup**: pauses on hover robustly (mouse enter/move, `:hover` re-check after a remount); the popup is a focusable button, Enter opens the app.
+- [x] **Empty states** use `ui/empty.tsx` (new `compact` variant for inline panels): History, Artifacts list, Tests class list, build-time chart, log viewer, MCP "Recent requests" (previously blank).
+- [x] **Tokens instead of hex**: added `--surface-hover` (#141414), `--surface-active` (#1a1a1a), `--surface-line` (#2a2a2a) with Tailwind colours; remaining ad-hoc hex in classes replaced by `border-accent`, `border-border`, `bg-card`, `bg-muted`, `text-foreground`, `text-muted-foreground`, `hover:border-ring`, `bg-background`. Kept: TitleBar close hover (#c42b1c) and the native window colours. Inactive sidebar/settings-nav text and a few chart greys are now the muted-foreground / chart tokens (slightly lighter than the old hex).
+- [x] **`PanelHeader`** (`components/PanelHeader.tsx`): used by the Settings page header, release `Panel`, Test charts panels, Build time chart, History "Module times", MCP sections, Tests page cards and the Re-run result card.
+- [x] Dead `lastMs` prop / `lastTierDuration` usage and the `pastRuns` state removed from the Build page.
+- [x] **Motion**: tooltip delay 500 ms (skip 300 ms); Button uses specific transition properties and `active:scale-[0.97]`; Switch/Tabs no longer `transition-all`; global reduced-motion block; notify-in easing `cubic-bezier(0.23,1,0.32,1)` 200 ms; command palette fades only (no zoom).
+- [x] **TierCard**: an unselected tier dims its body to 60% but keeps the CORE/COUNTRY/CUSTOM title at full strength.
+
+## UI audit, pass 2 (implemented, awaiting try-out)
+
+- [x] **Type scale**: no 9/11/13px left except the 11px/13px settings-nav rows now `text-xs`; sidebar labels 9px -> 10px with `tracking-wider` (8-letter labels like SETTINGS/ARTIFACT estimated at ~58px of the 64px tile; check visually). Hand-rolled muted 10px labels and table headers (Stepper, release list, note parts, template mapping, notify popup, notes steps) use `.field-label`. `.panel-title`/`.field-label` moved into `@layer components` so a utility (colour, alignment) can override them. Toned status labels (warning/danger) keep utilities.
+- [x] **Toolbar heights**: Button `sm` is `h-8` and `icon-sm` `size-8`; select trigger `size="sm"` is `h-8`. Top-bar/Settings/BuildTrendChart triggers use `size="sm"`; LogViewer icon buttons use `icon-sm`.
+- [x] **PanelHeader** on Artifacts (both cards) and Apps; Notes list already used it via `Panel`; McpDetail and TestsPage panel bodies re-indented. Settings `SectionHead` left as is (title plus description, not the same pattern).
+- [x] **LogViewer**: prev/next are `variant="secondary"`; the Follow label has padding, pointer cursor and a focus ring.
+- [x] **`useCopied()`** (`src/lib/useCopied.ts`, clears its timer on unmount) used by McpDetail, PathText `CopyButton`, RerunFailed, VersionDialog.
+- [x] **`<Hint label kbd?>`** (`components/Hint.tsx`) replaces native `title` on icon-only buttons: window buttons, log prev/next/maximize, copy button, Notes/NoteParts/TestDigest/SmartBuild/ReleaseGroup/TemplateMapping/settings reset buttons. Kept native `title` on disabled-state-dependent buttons (delete workspace/JDK/mode, Open in JIRA) and truncated text.
+
+## Themed tooltips everywhere (implemented, awaiting try-out)
+
+- [x] Every native `title=` tooltip in `src/` replaced by `<Hint>` (`components/Hint.tsx`). Hint now takes any ref-forwarding child (`asChild`), a `ReactNode` label (multi-line, `max-w-[28rem]`, long tokens wrap, capped at 30 lines with "...and N more"), optional `kbd` and `side`; a falsy label shows nothing. `wrap` puts a disabled control inside a focusable span so its reason still shows.
+- [x] One `TooltipProvider` (delay 500/300) in `main.tsx` wraps both the App and the notify window.
+- [x] Disabled Tab triggers (Build mode / Tiers) show their tooltip only while enabled (a wrapper span would break the tab list layout).
+- [x] CLAUDE.md UI style: tooltips only via `Hint`, never native `title=`.
+
+## UI polish: boxed inputs, section heads, pre-audit shades
+
+- `Input` has `variant="box"` (bg-input/20, h-8, border, px-2, text-xs, no underline) for toolbars and table rows: Artifacts cleanup folder, template mapping rows and variables, release note rows, RunControls custom args, MCP port, release pattern. Settings form fields keep the underline style.
+- `SectionHead` (settings/shared.tsx) matches PanelHeader typography: `.panel-title`, muted text-xs description, tighter spacing, no border.
+- Restored the pre-audit shades via tokens in `index.css`: `--surface-input` #111, `--hairline` #1f1f1f, `--chart-grid`, `--chart-line`, `--chart-tier-1..3` (#a3a3a3/#6b6b6b/#424242), `--nav-active` #e5e5e5 (plus `--nav-idle` for command/settings nav). Global `--foreground`/`--border` unchanged.
+
+## UI review: worst-case data and motion
+
+- [x] `src/lib/duration.ts`: shared `formatDuration` / `formatSeconds` (rounds before splitting, `Xh Ym` from one hour, "-" for non-finite). Used by TierCard (still re-exports `formatDuration`), TestCharts, BuildTrendChart, HistoryPage; TierCard running clock shows `h:mm:ss` from one hour.
+- [x] Test digest fields guarded with `?? 0` (TestCharts, TestDigest, HistoryPage release steps); `<0.1%` for tiny non-zero shares; module bars: counts cell `min-w-44`, "Show all" list scrolls (`max-h-[28rem]`), 200-row cap with "Show more", `Math.max` spread replaced by reduce.
+- [x] BuildTrendChart: hour-based ticks beyond the table (max 8), runs with total <= 0 dropped, select triggers `max-w-56` with truncated value, tooltip `max-w-72`.
+- [x] Long names: TestDigest (`[overflow-wrap:anywhere]`, chip/tier heading truncation, crash files break-all), RerunFailed tier/module span, History release steps, run header (profile, `-pl`, args in Hint), SmartBuildPanel, RunControls module summary (`max-w-[40ch]`, "N modules" for long names) and mode tabs, App RESULT error box and "Logs saved to" row, Stepper `min-w-0`, TierCard title truncation.
+- [x] History table `min-w-[74rem]`; ModuleTimes 200-row cap with "Show more" and `name#index` keys; `key` moved onto `<Hint>` roots in mapped lists; proper plurals (run/runs, test class/classes, module/modules).
+- [x] TestsPage: datalist and module Select capped at 200, three-column grids from 1400px, error text wraps; Enter handlers (TestsPage, ArtifactsPage) ignore IME composition.
+- [x] LogViewer: "all" tab uses `store.all` without copying (match memo keyed on `version`); search query via `useDeferredValue`.
+- [x] Motion: command palette instant; accordion content animates (`animate-accordion-down/up`, 200ms) with chevron `duration-200`; button/dialog/select/tooltip use `cubic-bezier(0.23,1,0.32,1)` (dialog open 200ms / close 100ms, select 150ms, tooltip no close animation); TierCard progress line scales from the left (300ms, 1.6s pulse while running); Stepper tile/connector `transition-colors duration-150`; switch thumb `duration-150 ease-out`; `.animate-spin` keeps spinning (2s) under reduced motion; TestCharts width transition removed.
+
+- UI: removed self-explanatory helper text in Settings (section descriptions, field hints) and Notes/Create release; `SectionHead` desc is now optional.

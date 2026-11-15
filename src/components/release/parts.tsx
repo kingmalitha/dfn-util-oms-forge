@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
 import { CopyButton } from "@/components/PathText";
+import { PanelHeader } from "@/components/PanelHeader";
 import { formatDur } from "@/lib/evidence";
 import type { ReleaseRecord, ReleaseStatus } from "@/lib/release";
 import type { ReleaseType } from "@/lib/settings";
+import { Hint } from "@/components/Hint";
 
 export const OUTCOME: Record<ReleaseStatus, { label: string; tone: string }> = {
   running: { label: "In progress", tone: "text-brand" },
@@ -24,10 +26,7 @@ export function releaseDuration(rec: ReleaseRecord, now = Date.now()): string {
 export function Panel({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="bg-card border">
-      <div className="flex items-center gap-3 border-b px-5 py-3">
-        <h2 className="panel-title">{title}</h2>
-        <div className="ml-auto flex items-center gap-2">{action}</div>
-      </div>
+      <PanelHeader title={title} actions={action} />
       <div className="px-5 py-4">{children}</div>
     </section>
   );
@@ -37,9 +36,11 @@ export function FilePath({ label, path }: { label: string; path: string }) {
   return (
     <div className="flex min-w-0 items-center gap-2 text-xs">
       <span className="text-muted-foreground w-24 shrink-0">{label}</span>
-      <span className="min-w-0 truncate font-mono" title={path}>
-        {path}
-      </span>
+      <Hint label={path}>
+        <span className="min-w-0 truncate font-mono">
+          {path}
+        </span>
+      </Hint>
       <CopyButton text={path} label={`Copy ${label.toLowerCase()}`} />
     </div>
   );

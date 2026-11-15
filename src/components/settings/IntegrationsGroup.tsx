@@ -148,10 +148,10 @@ export function JiraSection({ draft, edit, onTested }: Pick<SettingsCtx, "draft"
 
   return (
     <>
-      <SectionHead title="JIRA" desc="JIRA Cloud connection, used to look up ticket summaries. The email and site are stored in settings; the token is not." />
+      <SectionHead title="JIRA" desc="The email and site are stored in settings; the token is not." />
       <div className="bg-card space-y-4 border p-5">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <Field label="Base URL" hint="The site only, no path.">
+          <Field label="Base URL" hint="Site only, no path.">
             <Input value={jira.baseUrl} onChange={(e) => set({ baseUrl: e.target.value })} placeholder="https://your-site.atlassian.net" className="font-mono text-xs" />
           </Field>
           <Field label="Account email">

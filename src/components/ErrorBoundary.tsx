@@ -22,7 +22,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
     if (onSplash) return null;
     removeSplash();
     return (
-      <div className="h-screen overflow-auto bg-[#0a0a0a] p-6 font-mono text-xs text-neutral-300">
+      <div className="h-screen overflow-auto bg-background p-6 font-mono text-xs text-neutral-300">
         <div className="mb-2 text-sm font-bold tracking-wider text-red-400 uppercase">OMS Forge crashed</div>
         <div className="mb-4 text-neutral-100">{String(error.message || error)}</div>
         <pre className="whitespace-pre-wrap text-neutral-500">{error.stack}</pre>

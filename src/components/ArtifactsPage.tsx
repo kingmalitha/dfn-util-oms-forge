@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, HardDrive, RefreshCw, Square, Trash2 } from "lucide-react";
+import { PanelHeader } from "@/components/PanelHeader";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
@@ -23,6 +24,7 @@ import {
 import { resolveM2Repo } from "@/lib/versionCheck";
 import type { Settings } from "@/lib/settings";
 import { cn } from "@/lib/utils";
+import { Hint } from "@/components/Hint";
 
 interface Props {
   settings: Settings;
@@ -188,39 +190,45 @@ export function ArtifactsPage({ settings, busy, onSave }: Props) {
   return (
     <div className="flex flex-col gap-4">
       <section aria-label="Artifacts" className="bg-card flex flex-col border">
-        <div className="flex flex-wrap items-center gap-3 border-b px-5 py-3">
-          <h2 className="panel-title">Artifacts</h2>
-          <div className="ml-auto flex items-center gap-2">
-            {scan && scannedAt && !scanning && (
-              <span className="text-muted-foreground text-xs" title={new Date(scannedAt).toLocaleString()}>
-                Scanned {timeAgo(scannedAt)}
-              </span>
-            )}
-            {scanning && (
-              <Button size="sm" variant="outline" onClick={stopScan}>
-                <Square /> Stop
+        <PanelHeader
+          title="Artifacts"
+          actions={
+            <>
+              {scan && scannedAt && !scanning && (
+                <Hint label={new Date(scannedAt).toLocaleString()}>
+                  <span className="text-muted-foreground text-xs">
+                    Scanned {timeAgo(scannedAt)}
+                  </span>
+                </Hint>
+              )}
+              {scanning && (
+                <Button size="sm" variant="outline" onClick={stopScan}>
+                  <Square /> Stop
+                </Button>
+              )}
+              <Button size="sm" variant="outline" disabled={scanning || cleaning} onClick={() => void doScan()}>
+                <RefreshCw className={cn(scanning && "animate-spin")} /> {scan ? "Rescan" : "Scan"}
               </Button>
-            )}
-            <Button size="sm" variant="outline" disabled={scanning || cleaning} onClick={() => void doScan()}>
-              <RefreshCw className={cn(scanning && "animate-spin")} /> {scan ? "Rescan" : "Scan"}
-            </Button>
-          </div>
-        </div>
+            </>
+          }
+        />
         <div className="flex flex-wrap items-center gap-3 border-b px-5 py-2">
           <span className="field-label">Cleanup folder</span>
-          <Input
+          <Input variant="box"
             value={pathDraft}
             onChange={(e) => setPathDraft(e.target.value)}
             onBlur={() => void savePath()}
-            onKeyDown={(e) => e.key === "Enter" && void savePath()}
+            onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && void savePath()}
             disabled={scanning || cleaning}
-            className="h-8 max-w-xs font-mono text-xs"
+            className="max-w-xs font-mono text-xs"
             placeholder="com/dfn/oms"
             aria-label="Cleanup folder under the local repository"
           />
-          <span className="text-muted-foreground truncate font-mono text-xs" title={scan?.root}>
-            {scan?.root ?? "Relative to the local repository. Only this folder is scanned and cleaned."}
-          </span>
+          <Hint label={scan?.root}>
+            <span className="text-muted-foreground truncate font-mono text-xs">
+              {scan?.root ?? "Relative to the local repository. Only this folder is scanned and cleaned."}
+            </span>
+          </Hint>
         </div>
         {(scanning || cleaning) && <div className="text-muted-foreground truncate border-b px-5 py-2 font-mono text-xs">{progress || "Working..."}</div>}
         {busy && (
@@ -245,7 +253,7 @@ export function ArtifactsPage({ settings, busy, onSave }: Props) {
                 <HardDrive />
               </EmptyMedia>
               <EmptyTitle>Nothing scanned yet</EmptyTitle>
-              <EmptyDescription>Scan to see the versions in the cleanup folder and how much disk each uses. Nothing is deleted without a confirmation.</EmptyDescription>
+              <EmptyDescription>Nothing is deleted without a confirmation.</EmptyDescription>
             </EmptyHeader>
           </Empty>
         )}
@@ -253,25 +261,30 @@ export function ArtifactsPage({ settings, busy, onSave }: Props) {
 
       {scan && (
         <section aria-label="Versions" className="bg-card flex flex-col border">
-          <div className="flex flex-wrap items-center gap-3 border-b px-5 py-3">
-            <h2 className="panel-title">Versions</h2>
+          <PanelHeader
+            title="Versions"
+            actions={
+              <>
+                <Button size="sm" variant={sort === "version" ? "secondary" : "outline"} onClick={() => setSort("version")}>
+                  By version
+                </Button>
+                <Button size="sm" variant={sort === "size" ? "secondary" : "outline"} onClick={() => setSort("size")}>
+                  By size
+                </Button>
+                <Button size="sm" variant="outline" disabled={locked || selGroups.length === 0} onClick={() => setConfirm(selGroups)}>
+                  <Trash2 /> Delete selected versions
+                </Button>
+              </>
+            }
+          >
             <span className="text-muted-foreground text-xs tabular-nums">
               {versions.length} versions, {count(versions)} artifact folders, {formatSize(scan.total)}
             </span>
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              <Button size="sm" variant={sort === "version" ? "secondary" : "outline"} onClick={() => setSort("version")}>
-                By version
-              </Button>
-              <Button size="sm" variant={sort === "size" ? "secondary" : "outline"} onClick={() => setSort("size")}>
-                By size
-              </Button>
-              <Button size="sm" variant="outline" disabled={locked || selGroups.length === 0} onClick={() => setConfirm(selGroups)}>
-                <Trash2 /> Delete selected versions
-              </Button>
-            </div>
-          </div>
+          </PanelHeader>
           {versions.length === 0 ? (
-            <div className="text-muted-foreground p-6 text-sm">No versions found in this folder.</div>
+            <Empty compact className="p-6">
+              <EmptyDescription>No versions found in this folder.</EmptyDescription>
+            </Empty>
           ) : (
             <>
               <div className={cn(COLS, "field-label border-b py-2")}>
@@ -302,9 +315,11 @@ export function ArtifactsPage({ settings, busy, onSave }: Props) {
                       <div key={d.path} className={cn(COLS, "text-muted-foreground border-b py-1 text-xs")}>
                         <span />
                         <span />
-                        <span className="truncate pl-4 font-mono" title={d.path}>
-                          {d.artifact}
-                        </span>
+                        <Hint label={d.path}>
+                          <span className="truncate pl-4 font-mono">
+                            {d.artifact}
+                          </span>
+                        </Hint>
                         <span />
                         <span className="tabular-nums">{d.mtime ? new Date(d.mtime).toLocaleDateString() : "-"}</span>
                         <span className="text-right tabular-nums">{formatSize(d.bytes)}</span>

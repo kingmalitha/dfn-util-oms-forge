@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { PanelHeader } from "@/components/PanelHeader";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
@@ -103,11 +104,10 @@ export function IntegrationsPage({ settings, onSave, detailRequest }: Props) {
 
   return (
     <section aria-label="Apps" className="bg-card flex flex-col border">
-      <div className="flex items-center gap-3 border-b px-5 py-3">
-        <h2 className="panel-title">Apps</h2>
+      <PanelHeader title="Apps">
         <span className="text-muted-foreground text-xs tabular-nums">{INTEGRATIONS.length} apps</span>
-      </div>
-      <div className="flex flex-col divide-y divide-[#1f1f1f]">
+      </PanelHeader>
+      <div className="flex flex-col divide-y divide-hairline">
         {INTEGRATIONS.map((i) => {
           const Icon = i.icon;
           const st = i.Detail ? statuses[i.id] : "coming-soon";

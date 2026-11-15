@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { open as openUrl } from "@tauri-apps/plugin-shell";
 import { ChevronDown, ChevronRight, ExternalLink, FolderOpen, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Hint } from "@/components/Hint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -55,7 +56,7 @@ export function NoteTable({ n, settings, onCollect, actions }: TableProps) {
           )
         )}
         <div className="border">
-          <div className="text-muted-foreground grid grid-cols-[2rem_11rem_7rem_1fr_11rem_2rem] items-center gap-2 border-b px-2 py-1.5 text-[10px] font-semibold tracking-widest uppercase">
+          <div className="field-label grid grid-cols-[2rem_11rem_7rem_1fr_11rem_2rem] items-center gap-2 border-b px-2 py-1.5">
             <span />
             <span>JIRA ID</span>
             <span>Type</span>
@@ -68,19 +69,20 @@ export function NoteTable({ n, settings, onCollect, actions }: TableProps) {
             <div key={r.id} className={cn("grid grid-cols-[2rem_11rem_7rem_1fr_11rem_2rem] items-center gap-2 border-b px-2 py-1 last:border-b-0", !r.include && "opacity-50")}>
               <input type="checkbox" className="accent-foreground size-3.5" checked={r.include} onChange={(e) => n.patchRow(r.id, { include: e.target.checked })} aria-label="Include in the release note" />
               <div className="flex items-center gap-1">
-                <Input value={r.key} onChange={(e) => n.patchRow(r.id, { key: e.target.value.trim().toUpperCase() })} className="h-7 font-mono text-xs" placeholder="NTPSFC-1234" aria-label="JIRA ID" />
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  className="size-6 shrink-0"
-                  disabled={!r.key || !/^https:\/\//i.test(base)}
-                  title={r.key ? `Open ${base}/browse/${r.key}` : "No JIRA ID"}
-                  aria-label="Open in JIRA"
-                  onClick={() => void openUrl(`${base}/browse/${r.key}`).catch((e) => n.setError(msg(e)))}
-                >
-                  <ExternalLink className="size-3.5" />
-                </Button>
+                <Input variant="box" value={r.key} onChange={(e) => n.patchRow(r.id, { key: e.target.value.trim().toUpperCase() })} className="font-mono text-xs" placeholder="NTPSFC-1234" aria-label="JIRA ID" />
+                <Hint label={r.key ? `Open ${base}/browse/${r.key}` : "No JIRA ID"} wrap>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="size-6 shrink-0"
+                    disabled={!r.key || !/^https:\/\//i.test(base)}
+                    aria-label="Open in JIRA"
+                    onClick={() => void openUrl(`${base}/browse/${r.key}`).catch((e) => n.setError(msg(e)))}
+                  >
+                    <ExternalLink className="size-3.5" />
+                  </Button>
+                </Hint>
               </div>
               <Select value={r.type} onValueChange={(v) => n.patchRow(r.id, { type: v as NoteType })}>
                 <SelectTrigger className="h-7 w-full text-xs" aria-label="Type">
@@ -95,25 +97,27 @@ export function NoteTable({ n, settings, onCollect, actions }: TableProps) {
                 </SelectContent>
               </Select>
               <div className="min-w-0">
-                <Input value={r.title} onChange={(e) => n.patchRow(r.id, { title: e.target.value, titleSource: "manual" })} className="h-7 text-xs" placeholder="Description" aria-label="Title" />
-                <div className="text-muted-foreground mt-0.5 text-[10px] tracking-widest uppercase">
+                <Input variant="box" value={r.title} onChange={(e) => n.patchRow(r.id, { title: e.target.value, titleSource: "manual" })} className="text-xs" placeholder="Description" aria-label="Title" />
+                <div className="field-label mt-0.5">
                   {r.titleSource === "jira" ? "JIRA summary" : r.titleSource === "commit" ? "Commit title" : "Edited"}
                 </div>
               </div>
               <div className="flex flex-wrap gap-1">
                 {r.impact.length === 0 ? (
-                  <span className="text-muted-foreground text-[10px]">-</span>
+                  <span className="field-label">-</span>
                 ) : (
                   r.impact.map((t) => (
-                    <span key={t} className="text-muted-foreground border px-1.5 py-0.5 text-[10px] font-semibold tracking-widest uppercase">
+                    <span key={t} className="field-label border px-1.5 py-0.5">
                       {tierRole(t)}
                     </span>
                   ))
                 )}
               </div>
-              <Button type="button" size="icon" variant="ghost" className="size-6" aria-label="Remove row" title="Remove row" onClick={() => n.removeRow(r.id)}>
-                <Trash2 className="size-3.5" />
-              </Button>
+              <Hint label="Remove row">
+                <Button type="button" size="icon" variant="ghost" className="size-6" aria-label="Remove row" onClick={() => n.removeRow(r.id)}>
+                  <Trash2 className="size-3.5" />
+                </Button>
+              </Hint>
             </div>
           ))}
           <TablePager page={paged.page} pages={paged.pages} total={paged.total} onPage={paged.setPage} />
@@ -135,9 +139,11 @@ export function NoteTable({ n, settings, onCollect, actions }: TableProps) {
                 <li key={`${u.tier}-${u.hash}`} className="flex min-w-0 items-center gap-2 text-xs">
                   <span className="w-20 shrink-0 font-semibold tracking-wider uppercase">{tierRole(u.tier)}</span>
                   <span className="text-muted-foreground shrink-0 font-mono">{short(u.hash)}</span>
-                  <span className="min-w-0 flex-1 truncate" title={`${u.subject} (${u.reason})`}>
-                    {u.subject}
-                  </span>
+                  <Hint label={`${u.subject} (${u.reason})`}>
+                    <span className="min-w-0 flex-1 truncate">
+                      {u.subject}
+                    </span>
+                  </Hint>
                   <span className="text-muted-foreground hidden shrink-0 md:inline">{u.reason}</span>
                   <Button size="sm" variant="outline" onClick={() => n.addFromUnparsed(u)}>
                     Add as row
@@ -224,12 +230,16 @@ export function NoteGenerateFields({ author, onAuthor, historyPath, onPickHistor
         <div className="flex min-w-0 flex-col gap-1.5">
           <span className="field-label">Earlier note (revision history)</span>
           <div className="flex items-center gap-1.5">
-            <span className="min-w-0 flex-1 truncate font-mono text-xs" title={historyPath}>
-              {historyPath || "Found automatically below the destination folder"}
-            </span>
-            <Button type="button" size="icon" variant="outline" aria-label="Choose earlier note" title="Choose earlier note" onClick={onPickHistory}>
-              <FolderOpen />
-            </Button>
+            <Hint label={historyPath}>
+              <span className="min-w-0 flex-1 truncate font-mono text-xs">
+                {historyPath || "Found automatically below the destination folder"}
+              </span>
+            </Hint>
+            <Hint label="Choose earlier note">
+              <Button type="button" size="icon" variant="outline" aria-label="Choose earlier note" onClick={onPickHistory}>
+                <FolderOpen />
+              </Button>
+            </Hint>
           </div>
         </div>
       </div>

@@ -40,7 +40,12 @@ export function NotifyView() {
     const un = listen<NotifyPayload>(NOTIFY_EVENT, (e) => {
       setP(e.payload);
       setTick((t) => t + 1);
-      if (!hover.current) arm();
+      // The new content remounts the root under a stationary cursor: re-check hover instead of trusting a stale flag.
+      requestAnimationFrame(() => {
+        const over = !!document.querySelector(".notify-in")?.matches(":hover");
+        hover.current = over;
+        if (!over) arm();
+      });
     });
     return () => void un.then((f) => f());
   }, []);
@@ -50,6 +55,10 @@ export function NotifyView() {
     return () => window.clearTimeout(timer.current);
   }, []);
 
+  const hold = () => {
+    hover.current = true;
+    window.clearTimeout(timer.current);
+  };
   const open = () => {
     void focusMainWindow()
       .catch((e) => console.error("focus main failed", e))
@@ -59,21 +68,26 @@ export function NotifyView() {
   return (
     <div
       key={tick}
-      className="notify-in bg-background text-foreground relative flex h-screen w-screen cursor-pointer select-none items-center gap-3 overflow-hidden border py-3 pr-9 pl-5"
-      onMouseEnter={() => {
-        hover.current = true;
-        window.clearTimeout(timer.current);
+      className="notify-in bg-background text-foreground focus-visible:ring-ring/50 relative outline-none focus-visible:ring-2 focus-visible:ring-inset flex h-screen w-screen cursor-pointer select-none items-center gap-3 overflow-hidden border py-3 pr-9 pl-5"
+      onMouseEnter={hold}
+      onMouseMove={() => {
+        if (!hover.current) hold();
       }}
       onMouseLeave={() => {
         hover.current = false;
         arm();
       }}
       onClick={open}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && e.target === e.currentTarget) open();
+      }}
     >
       <span className={cn("absolute inset-y-0 left-0 w-1", BAR[p.kind])} />
       <img src="/oms-forge-logo-dark.svg" alt="" className="size-8 shrink-0 object-contain" />
       <div className="min-w-0">
-        <div className="text-muted-foreground text-[10px] font-semibold tracking-widest uppercase">OMS Forge</div>
+        <div className="field-label">OMS Forge</div>
         <div className="mt-1 line-clamp-2 text-sm leading-snug break-words">{p.body}</div>
       </div>
       <button

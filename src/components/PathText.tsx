@@ -1,7 +1,8 @@
-import { useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Hint } from "@/components/Hint";
+import { useCopied } from "@/lib/useCopied";
 import { cn } from "@/lib/utils";
 
 const TAIL = 22;
@@ -27,24 +28,22 @@ export function PathText({ path, className }: { path: string; className?: string
 
 /** Small icon button that copies text and briefly confirms. */
 export function CopyButton({ text, label = "Copy", className }: { text: string; label?: string; className?: string }) {
-  const [done, setDone] = useState(false);
+  const [done, flash] = useCopied();
   return (
-    <Button
-      type="button"
-      size="icon"
-      variant="ghost"
-      className={cn("size-6 shrink-0", className)}
-      aria-label={done ? "Copied" : label}
-      title={done ? "Copied" : label}
-      disabled={!text}
-      onClick={() => {
-        void navigator.clipboard.writeText(text).then(() => {
-          setDone(true);
-          setTimeout(() => setDone(false), 1500);
-        });
-      }}
-    >
-      {done ? <Check className="text-success size-3.5" /> : <Copy className="size-3.5" />}
-    </Button>
+    <Hint label={done ? "Copied" : label}>
+      <Button
+        type="button"
+        size="icon"
+        variant="ghost"
+        className={cn("size-6 shrink-0", className)}
+        aria-label={done ? "Copied" : label}
+        disabled={!text}
+        onClick={() => {
+          void navigator.clipboard.writeText(text).then(flash);
+        }}
+      >
+        {done ? <Check className="text-success size-3.5" /> : <Copy className="size-3.5" />}
+      </Button>
+    </Hint>
   );
 }

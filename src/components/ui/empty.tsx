@@ -1,12 +1,14 @@
 import * as React from "react"
 import { cn } from "@/lib/utils"
 
-function Empty({ className, ...props }: React.ComponentProps<"div">) {
+/** `compact` is for inline panels: no dashed frame, tighter padding. */
+function Empty({ className, compact = false, ...props }: React.ComponentProps<"div"> & { compact?: boolean }) {
   return (
     <div
       data-slot="empty"
       className={cn(
-        "flex min-w-0 flex-1 flex-col items-center justify-center gap-5 rounded-none border border-dashed p-8 text-center text-balance",
+        "flex min-w-0 flex-1 flex-col items-center justify-center rounded-none text-center text-balance",
+        compact ? "gap-3 p-4" : "gap-5 border border-dashed p-8",
         className
       )}
       {...props}

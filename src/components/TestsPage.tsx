@@ -12,6 +12,9 @@ import { findTestClasses, type TestTarget } from "@/lib/reports";
 import type { LogStore } from "@/lib/logstore";
 import type { TierResult } from "@/lib/runner";
 import type { IdeConfig, TierKey } from "@/lib/settings";
+import { PanelHeader } from "@/components/PanelHeader";
+import { Empty, EmptyDescription } from "@/components/ui/empty";
+import { Hint } from "@/components/Hint";
 
 /** Most test classes listed in the "Test classes" panel (the filter narrows within them). */
 const LIST_CAP = 200;
@@ -109,11 +112,12 @@ function TierModulePicker({ tier, onTier, module, onModule, modules, tierKeys, t
             <SelectValue placeholder="Choose" />
           </SelectTrigger>
           <SelectContent>
-            {modules.map((m) => (
+            {(modules.length > LIST_CAP && module && !modules.slice(0, LIST_CAP).includes(module) ? [...modules.slice(0, LIST_CAP), module] : modules.slice(0, LIST_CAP)).map((m) => (
               <SelectItem key={m} value={m}>
                 {m}
               </SelectItem>
             ))}
+            {modules.length > LIST_CAP && <div className="text-muted-foreground px-2 py-1.5 text-xs">Showing the first {LIST_CAP} of {modules.length.toLocaleString()} modules.</div>}
           </SelectContent>
         </Select>
       </div>
@@ -156,52 +160,56 @@ function RunTestPanel({ tierKeys, tierLabels, tierPaths, onRunTest, busy }: Pick
   };
 
   return (
-    <section aria-label="Run a test" className="bg-card flex min-w-0 flex-col gap-4 border p-5">
-      <h2 className="panel-title">Run a test</h2>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <TierModulePicker
-          tier={tier}
-          onTier={(t) => {
-            setTier(t);
-            setModule("");
-          }}
-          module={module}
-          onModule={setModule}
-          modules={modules}
-          tierKeys={tierKeys}
-          tierLabels={tierLabels}
-        />
-        <SourceSelect source={source} onSource={setSource} />
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="test-class" className="field-label">
-          Test class or Class#method
-        </label>
-        <div className="flex gap-2">
-          <Input
-            id="test-class"
-            list="test-class-list"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && run()}
-            placeholder="OrderServiceTest#testCreate"
-            className="font-mono text-xs"
+    <section aria-label="Run a test" className="bg-card flex min-w-0 flex-col border">
+      <PanelHeader title="Run a test" />
+      <div className="flex flex-col gap-4 p-5">
+        <div className="grid grid-cols-1 gap-3 min-[1400px]:grid-cols-3">
+          <TierModulePicker
+            tier={tier}
+            onTier={(t) => {
+              setTier(t);
+              setModule("");
+            }}
+            module={module}
+            onModule={setModule}
+            modules={modules}
+            tierKeys={tierKeys}
+            tierLabels={tierLabels}
           />
-          <Button disabled={!ready} onClick={run} title={busy ? "A run is in progress" : undefined}>
-            <Play className="fill-current" /> Run
-          </Button>
+          <SourceSelect source={source} onSource={setSource} />
         </div>
-        <datalist id="test-class-list">
-          {classes.map((c) => (
-            <option key={c} value={c} />
-          ))}
-        </datalist>
-        <span className="text-muted-foreground text-xs">
-          {error ||
-            (module
-              ? `${classes.length} test class(es) found under ${module}/src/test/java. Add #method to run one method.`
-              : "Choose a module to list its test classes.")}
-        </span>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="test-class" className="field-label">
+            Test class or Class#method
+          </label>
+          <div className="flex gap-2">
+            <Input
+              id="test-class"
+              list="test-class-list"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && run()}
+              placeholder="OrderServiceTest#testCreate"
+              className="font-mono text-xs"
+            />
+            <Hint label={busy ? "A run is in progress" : undefined}>
+              <Button disabled={!ready} onClick={run}>
+                <Play className="fill-current" /> Run
+              </Button>
+            </Hint>
+          </div>
+          <datalist id="test-class-list">
+            {classes.slice(0, LIST_CAP).map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
+          <span className="text-muted-foreground text-xs">
+            {error ||
+              (module
+                ? `${classes.length.toLocaleString()} test ${classes.length === 1 ? "class" : "classes"} found under ${module}/src/test/java. Add #method to run one method.`
+                : "Choose a module to list its test classes.")}
+          </span>
+        </div>
       </div>
     </section>
   );
@@ -222,56 +230,65 @@ function TestClassesPanel({ tierKeys, tierLabels, tierPaths, onRunTest, busy }: 
   const shown = matching.slice(0, LIST_CAP);
 
   return (
-    <section aria-label="Test classes" className="bg-card flex min-w-0 flex-col gap-4 border p-5">
-      <h2 className="panel-title">Test classes</h2>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <TierModulePicker
-          tier={tier}
-          onTier={(t) => {
-            setTier(t);
-            setModule("");
-          }}
-          module={module}
-          onModule={setModule}
-          modules={modules}
-          tierKeys={tierKeys}
-          tierLabels={tierLabels}
-        />
-        <SourceSelect source={source} onSource={setSource} />
-      </div>
-      <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter classes" aria-label="Filter test classes" className="text-xs" disabled={!module} />
-      <div className="bg-secondary max-h-56 min-h-16 overflow-auto">
-        {error ? (
-          <div className="text-danger p-3 text-xs">{error}</div>
-        ) : !module ? (
-          <div className="text-muted-foreground p-3 text-xs">Choose a module to list its test classes.</div>
-        ) : shown.length === 0 ? (
-          <div className="text-muted-foreground p-3 text-xs">{classes.length === 0 ? "No test classes found." : "No class matches the filter."}</div>
-        ) : (
-          shown.map((c) => (
-            <div key={c} className="hover:bg-accent flex items-center gap-2 px-3 py-1">
-              <span className="min-w-0 flex-1 truncate font-mono text-xs" title={c}>
-                {c}
-              </span>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-6 px-2 text-xs"
-                disabled={busy}
-                title={busy ? "A run is in progress" : `Run ${c}`}
-                onClick={() => onRunTest(tier, { module, className: c, method: "", source })}
-              >
-                <Play className="fill-current" /> Run
-              </Button>
-            </div>
-          ))
+    <section aria-label="Test classes" className="bg-card flex min-w-0 flex-col border">
+      <PanelHeader title="Test classes" />
+      <div className="flex flex-col gap-4 p-5">
+        <div className="grid grid-cols-1 gap-3 min-[1400px]:grid-cols-3">
+          <TierModulePicker
+            tier={tier}
+            onTier={(t) => {
+              setTier(t);
+              setModule("");
+            }}
+            module={module}
+            onModule={setModule}
+            modules={modules}
+            tierKeys={tierKeys}
+            tierLabels={tierLabels}
+          />
+          <SourceSelect source={source} onSource={setSource} />
+        </div>
+        <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter classes" aria-label="Filter test classes" className="text-xs" disabled={!module} />
+        <div className="bg-secondary max-h-56 min-h-16 overflow-auto">
+          {error ? (
+            <div className="text-danger p-3 text-xs [overflow-wrap:anywhere]">{error}</div>
+          ) : !module ? (
+            <Empty compact>
+              <EmptyDescription>Choose a module to list its test classes.</EmptyDescription>
+            </Empty>
+          ) : shown.length === 0 ? (
+            <Empty compact>
+              <EmptyDescription>{classes.length === 0 ? "No test classes found." : "No class matches the filter."}</EmptyDescription>
+            </Empty>
+          ) : (
+            shown.map((c) => (
+              <div key={c} className="hover:bg-accent flex items-center gap-2 px-3 py-1">
+                <Hint label={c}>
+                  <span className="min-w-0 flex-1 truncate font-mono text-xs">
+                    {c}
+                  </span>
+                </Hint>
+                <Hint label={busy ? "A run is in progress" : `Run ${c}`} wrap>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 px-2 text-xs"
+                    disabled={busy}
+                    onClick={() => onRunTest(tier, { module, className: c, method: "", source })}
+                  >
+                    <Play className="fill-current" /> Run
+                  </Button>
+                </Hint>
+              </div>
+            ))
+          )}
+        </div>
+        {module && matching.length > shown.length && (
+          <span className="text-muted-foreground text-xs">
+            Showing the first {LIST_CAP} of {matching.length.toLocaleString()} classes. Use the filter to narrow the list.
+          </span>
         )}
       </div>
-      {module && matching.length > shown.length && (
-        <span className="text-muted-foreground text-xs">
-          Showing the first {LIST_CAP} of {matching.length} classes. Use the filter to narrow the list.
-        </span>
-      )}
     </section>
   );
 }
@@ -284,25 +301,27 @@ export function TestsPage({ store, tiers, tierKeys, tierLabels, tierPaths, modeA
       <TestTierBars tiers={tiers} tierKeys={tierKeys} tierLabels={tierLabels} tierPaths={tierPaths} onFilter={setFilter} />
       <TestModuleBars tiers={tiers} tierKeys={tierKeys} tierLabels={tierLabels} onFilter={setFilter} />
       <SlowestTests tiers={tiers} tierKeys={tierKeys} tierLabels={tierLabels} />
-      <section aria-label="Failed tests panel" className="bg-card flex shrink-0 flex-col gap-3 border p-5">
-        <h2 className="panel-title">Failed tests</h2>
-        {rerun}
-        <TestDigest
-          tiers={tiers}
-          tierKeys={tierKeys}
-          tierLabels={tierLabels}
-          tierPaths={tierPaths}
-          modeArgs={modeArgs}
-          offline={offline}
-          tierExtraArgs={tierExtraArgs}
-          onRunTest={onRunTest}
-          busy={busy}
-          ide={ide}
-          emptyText="No failed tests in the latest run."
-          filter={filter}
-          onClearFilter={() => setFilter(undefined)}
-          className="max-h-72 border-0 p-0"
-        />
+      <section aria-label="Failed tests panel" className="bg-card flex shrink-0 flex-col border">
+        <PanelHeader title="Failed tests" />
+        <div className="flex flex-col gap-3 p-5">
+          {rerun}
+          <TestDigest
+            tiers={tiers}
+            tierKeys={tierKeys}
+            tierLabels={tierLabels}
+            tierPaths={tierPaths}
+            modeArgs={modeArgs}
+            offline={offline}
+            tierExtraArgs={tierExtraArgs}
+            onRunTest={onRunTest}
+            busy={busy}
+            ide={ide}
+            emptyText="No failed tests in the latest run."
+            filter={filter}
+            onClearFilter={() => setFilter(undefined)}
+            className="max-h-72 border-0 p-0"
+          />
+        </div>
       </section>
       <div className="grid shrink-0 grid-cols-1 gap-4 min-[960px]:grid-cols-2">
         <RunTestPanel tierKeys={tierKeys} tierLabels={tierLabels} tierPaths={tierPaths} onRunTest={onRunTest} busy={busy} />

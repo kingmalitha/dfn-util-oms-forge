@@ -13,6 +13,7 @@ import { tierRole, type TierKey } from "@/lib/settings";
 import type { ReleaseApi } from "@/lib/useRelease";
 import { cn } from "@/lib/utils";
 import { FilePath, OUTCOME, Panel, TYPE_LABEL } from "./parts";
+import { Hint } from "@/components/Hint";
 
 interface Props {
   rel: ReleaseApi;
@@ -151,14 +152,15 @@ export function RunSections({ rel, record, live, running, store, tierKeys, tierL
               <Button variant="outline" disabled={deciding || !reason.trim() || (!live && running)} onClick={() => void decide({ kind: "continue", reason })}>
                 Continue anyway
               </Button>
-              <Button
-                variant="outline"
-                disabled={deciding || !reason.trim() || !rel.canPackage || (!live && running)}
-                title={rel.canPackage ? undefined : "No artifact was built in this release yet"}
-                onClick={() => void decide({ kind: "package", reason })}
-              >
-                Package anyway
-              </Button>
+              <Hint label={rel.canPackage ? undefined : "No artifact was built in this release yet"} wrap>
+                <Button
+                  variant="outline"
+                  disabled={deciding || !reason.trim() || !rel.canPackage || (!live && running)}
+                  onClick={() => void decide({ kind: "package", reason })}
+                >
+                  Package anyway
+                </Button>
+              </Hint>
               <Button variant="ghost" disabled={deciding || (!live && running)} onClick={() => void decide({ kind: "abort" })}>
                 Abort
               </Button>
@@ -196,9 +198,11 @@ export function RunSections({ rel, record, live, running, store, tierKeys, tierL
             {record.artifact && (
               <div className="flex items-center gap-2 text-xs">
                 <span className="text-muted-foreground w-24 shrink-0">SHA-256</span>
-                <span className="min-w-0 truncate font-mono" title={record.artifact.sha256}>
-                  {record.artifact.sha256}
-                </span>
+                <Hint label={record.artifact.sha256}>
+                  <span className="min-w-0 truncate font-mono">
+                    {record.artifact.sha256}
+                  </span>
+                </Hint>
                 <CopyButton text={record.artifact.sha256} label="Copy SHA-256" />
               </div>
             )}

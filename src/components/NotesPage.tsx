@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { ArrowLeft, ArrowRight, Check, ClipboardCopy, FileText, FolderOpen, Plus, Save, ScrollText, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ClipboardCopy, FileText, FolderOpen, Plus, Save, ScrollText, Settings2, Trash2 } from "lucide-react";
 import { FilePath, KV, Panel } from "@/components/release/parts";
 import { NoteGenerateFields, NoteInputsFields, NoteTable, pickHistoryFile, short, useNoteInputs } from "@/components/release/NoteParts";
+import { Hint } from "@/components/Hint";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
@@ -25,6 +26,8 @@ interface Props {
   /** Saved releases (the previous release's label and HEADs come from them). */
   records: ReleaseRecord[];
   onSaveSettings: (patch: Partial<Settings>) => Promise<void>;
+  /** Open Settings > Release (release note options). */
+  onOpenSettings?: () => void;
 }
 
 const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -296,7 +299,7 @@ function NoteEditor({ settings, records, onSaveSettings, draft, onSaved, onBack 
                 >
                   {done && !active ? <Check className="size-3.5" /> : i + 1}
                 </span>
-                <span className={cn("text-[10px] font-semibold tracking-widest uppercase", active ? "text-foreground" : "text-muted-foreground")}>{name}</span>
+                <span className={cn("field-label", active ? "text-foreground" : "text-muted-foreground")}>{name}</span>
               </button>
               {i < STEPS.length - 1 && <span className={cn("mx-3 hidden h-px flex-1 sm:block", i < reached ? "bg-foreground/60" : "bg-border")} aria-hidden />}
             </li>
@@ -315,7 +318,7 @@ function NoteEditor({ settings, records, onSaveSettings, draft, onSaved, onBack 
         >
           <div className="space-y-3 text-xs">
             <p className="text-muted-foreground">
-              Workspace {profile.name || "(unnamed)"}. Pick the tiers to scan and where each one starts; the range ends at the tier's current HEAD. Git is read only: nothing is fetched or checked out.
+              Workspace {profile.name || "(unnamed)"}. The range ends at the tier's current HEAD. Git is read only.
             </p>
             {TIER_KEYS.map((k) => {
               const on = tierSel.includes(k);
@@ -359,10 +362,12 @@ function NoteEditor({ settings, records, onSaveSettings, draft, onSaved, onBack 
                   {on && scanned && (
                     <div className="flex min-w-0 flex-wrap items-center gap-x-3 pl-[1.625rem]">
                       {r?.from ? (
-                        <span className="min-w-0 truncate font-mono" title={`${r.from} ${r.fromSubject ?? ""}`}>
-                          after {short(r.from)}
-                          {r.fromSubject ? ` · ${r.fromSubject}` : ""}
-                        </span>
+                        <Hint label={`${r.from} ${r.fromSubject ?? ""}`}>
+                          <span className="min-w-0 truncate font-mono">
+                            after {short(r.from)}
+                            {r.fromSubject ? ` · ${r.fromSubject}` : ""}
+                          </span>
+                        </Hint>
                       ) : (
                         <span className="text-warning">No start commit found for this choice: pick a commit instead</span>
                       )}
@@ -373,7 +378,7 @@ function NoteEditor({ settings, records, onSaveSettings, draft, onSaved, onBack 
                 </div>
               );
             })}
-            {scanned && !n.loading && <p className="text-muted-foreground">{n.rows.length} ticket rows and {n.unparsed.length} unparsed commits found. Continue to review them.</p>}
+            {scanned && !n.loading && <p className="text-muted-foreground">{n.rows.length} ticket rows and {n.unparsed.length} unparsed commits found.</p>}
           </div>
         </Panel>
       )}
@@ -455,12 +460,16 @@ function NoteEditor({ settings, records, onSaveSettings, draft, onSaved, onBack 
             <div className="flex min-w-0 flex-col gap-1.5">
               <span className="field-label">Write the note to</span>
               <div className="flex items-center gap-1.5">
-                <span className="min-w-0 flex-1 truncate font-mono text-xs" title={outDir}>
-                  {outDir ? `${outDir}\\${safeName(label.trim() || "label")}.docx` : "Choose a folder (no release destination is set)"}
-                </span>
-                <Button type="button" size="icon" variant="outline" aria-label="Choose output folder" title="Choose output folder" onClick={() => void pickOutDir()}>
-                  <FolderOpen />
-                </Button>
+                <Hint label={outDir}>
+                  <span className="min-w-0 flex-1 truncate font-mono text-xs">
+                    {outDir ? `${outDir}\\${safeName(label.trim() || "label")}.docx` : "Choose a folder (no release destination is set)"}
+                  </span>
+                </Hint>
+                <Hint label="Choose output folder">
+                  <Button type="button" size="icon" variant="outline" aria-label="Choose output folder" onClick={() => void pickOutDir()}>
+                    <FolderOpen />
+                  </Button>
+                </Hint>
                 {outEdited && (
                   <Button type="button" size="sm" variant="ghost" onClick={() => setOutEdited(false)}>
                     Use destination
@@ -499,9 +508,11 @@ function NoteEditor({ settings, records, onSaveSettings, draft, onSaved, onBack 
         <Button variant="outline" disabled={step === 0} onClick={() => setStep(step - 1)}>
           <ArrowLeft /> Back
         </Button>
-        <Button variant="outline" disabled={busy || n.loading || !label.trim()} title={label.trim() ? undefined : "Enter a label first (step 3)"} onClick={() => void save()}>
-          <Save /> Save draft
-        </Button>
+        <Hint label={label.trim() ? undefined : "Enter a label first (step 3)"}>
+          <Button variant="outline" disabled={busy || n.loading || !label.trim()} onClick={() => void save()}>
+            <Save /> Save draft
+          </Button>
+        </Hint>
         {n.dirty && <span className="text-warning text-[10px] font-semibold tracking-widest uppercase">Unsaved changes</span>}
         {info && <span className="text-success text-xs">{info}</span>}
         {error && (
@@ -589,9 +600,16 @@ export function NotesPage(props: Props) {
       <Panel
         title="Release notes"
         action={
-          <Button size="sm" onClick={() => openEditor(null)}>
-            <Plus /> NEW RELEASE NOTE
-          </Button>
+          <>
+            {props.onOpenSettings && (
+              <Button size="sm" variant="outline" onClick={props.onOpenSettings}>
+                <Settings2 /> Settings
+              </Button>
+            )}
+            <Button size="sm" onClick={() => openEditor(null)}>
+              <Plus /> NEW RELEASE NOTE
+            </Button>
+          </>
         }
       >
         {loaded && drafts.length === 0 ? (
@@ -613,22 +631,28 @@ export function NotesPage(props: Props) {
           <div className="border">
             {paged.slice.map((d) => (
               <div key={d.id} className="grid grid-cols-[minmax(10rem,2fr)_8rem_9rem_6rem_minmax(8rem,2fr)_8rem] items-center gap-3 border-b px-3 py-2 text-xs last:border-b-0">
-                <span className="min-w-0 truncate font-mono" title={d.label}>
-                  {d.label || "(no label)"}
-                </span>
+                <Hint label={d.label}>
+                  <span className="min-w-0 truncate font-mono">
+                    {d.label || "(no label)"}
+                  </span>
+                </Hint>
                 <span className="text-muted-foreground truncate">{d.profile}</span>
                 <span className="text-muted-foreground tabular-nums">{dateText(d.updatedAt)}</span>
                 <span className="text-muted-foreground tabular-nums">{d.tickets.filter((t) => t.include).length} tickets</span>
-                <span className={cn("min-w-0 truncate font-mono", d.notePath ? "" : "text-muted-foreground")} title={d.notePath}>
-                  {d.notePath ?? "Draft: not generated"}
-                </span>
+                <Hint label={d.notePath}>
+                  <span className={cn("min-w-0 truncate font-mono", d.notePath ? "" : "text-muted-foreground")}>
+                    {d.notePath ?? "Draft: not generated"}
+                  </span>
+                </Hint>
                 <div className="flex items-center gap-1.5">
                   <Button size="sm" variant="outline" onClick={() => openEditor(d)}>
                     Open
                   </Button>
-                  <Button size="icon" variant="ghost" aria-label={`Delete draft ${d.label || d.id}`} title="Delete draft" onClick={() => { setDelError(""); setDelAsk(d); }}>
-                    <Trash2 />
-                  </Button>
+                  <Hint label="Delete draft">
+                    <Button size="icon" variant="ghost" aria-label={`Delete draft ${d.label || d.id}`} onClick={() => { setDelError(""); setDelAsk(d); }}>
+                      <Trash2 />
+                    </Button>
+                  </Hint>
                 </div>
               </div>
             ))}

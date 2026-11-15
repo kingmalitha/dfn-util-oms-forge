@@ -11,6 +11,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CUSTOM_MODE, type BuildMode } from "@/lib/maven";
 import type { TierSelection } from "@/lib/runner";
 import { tierRole, type BuildModeConfig, type Profile, type TierKey } from "@/lib/settings";
+import { Hint } from "@/components/Hint";
 
 interface Props {
   tierKeys: readonly TierKey[];
@@ -102,7 +103,7 @@ export function RunControls(p: Props) {
     ? p.selectedTiers
         .map((k) => {
           const sel = p.moduleSel[k] ?? [];
-          return `${tierRole(k)}: ${sel.length === 0 ? "All" : sel.length <= 2 ? sel.join(", ") : `${sel.length} modules`}`;
+          return `${tierRole(k)}: ${sel.length === 0 ? "All" : sel.length <= 2 && sel.every((n) => n.length <= 40) ? sel.join(", ") : `${sel.length} module${sel.length === 1 ? "" : "s"}`}`;
         })
         .join(" · ")
     : "All";
@@ -151,13 +152,17 @@ export function RunControls(p: Props) {
         <Tabs value={p.mode} onValueChange={p.onMode} activationMode="automatic">
           <TabsList aria-labelledby="mode-label" data-kgroup="mode" className={GROUP_RING}>
             {p.modes.map((m) => (
-              <TabsTrigger key={m.id} value={m.id} disabled={p.running} title={m.args || "No extra arguments"}>
-                {m.name || "(unnamed)"}
-              </TabsTrigger>
+              <Hint key={m.id} label={m.args || "No extra arguments"}>
+                <TabsTrigger value={m.id} disabled={p.running} className="max-w-48 truncate">
+                  {m.name || "(unnamed)"}
+                </TabsTrigger>
+              </Hint>
             ))}
-            <TabsTrigger value={CUSTOM_MODE} disabled={p.running} title="Your own Maven arguments">
-              Custom
-            </TabsTrigger>
+            <Hint label="Your own Maven arguments">
+              <TabsTrigger value={CUSTOM_MODE} disabled={p.running}>
+                Custom
+              </TabsTrigger>
+            </Hint>
           </TabsList>
         </Tabs>
       </div>
@@ -167,7 +172,7 @@ export function RunControls(p: Props) {
           <label htmlFor="custom-args" className="field-label">
             Maven arguments (added after the mode arguments)
           </label>
-          <Input
+          <Input variant="box"
             id="custom-args"
             value={p.customArgs}
             onChange={(e) => p.onCustomArgs(e.target.value)}
@@ -183,9 +188,11 @@ export function RunControls(p: Props) {
         <Tabs value={selValue} onValueChange={onSel} activationMode="automatic">
           <TabsList aria-labelledby="tiers-label" data-kgroup="tiers" className={GROUP_RING}>
             {tierOptions.map((o) => (
-              <TabsTrigger key={o.value} value={o.value} disabled={p.running} title={`${o.title} (Alt+${o.key})`}>
-                {o.label}
-              </TabsTrigger>
+              <Hint key={o.value} label={o.title} kbd={`Alt+${o.key}`}>
+                <TabsTrigger value={o.value} disabled={p.running}>
+                  {o.label}
+                </TabsTrigger>
+              </Hint>
             ))}
           </TabsList>
         </Tabs>
@@ -196,19 +203,20 @@ export function RunControls(p: Props) {
         <span className="field-label">Continue after a failed tier</span>
       </label>
 
-      <label
-        className="flex items-center gap-2 self-end pb-1 text-sm"
-        title={
+      <Hint
+        label={
           skipTotal === 0
             ? "No skip modules are set for the selected tiers (Settings > Performance)"
             : "Leaves out: " + p.selectedTiers.map((k) => `${k.toUpperCase()}: ${p.skipModules[k].join(", ") || "-"}`).join(" | ")
         }
       >
-        <Switch checked={p.skipPackaging} disabled={p.running || skipTotal === 0} onCheckedChange={p.onSkipPackaging} />
-        <span className="field-label">Skip packaging</span>
-        {p.skipPackaging && <span className="text-warning text-xs">No EAR/WAR is produced: not for deploy builds</span>}
-        {p.skipPackaging && picked && <span className="text-muted-foreground text-xs">(not applied to tiers with picked modules)</span>}
-      </label>
+        <label className="flex items-center gap-2 self-end pb-1 text-sm">
+          <Switch checked={p.skipPackaging} disabled={p.running || skipTotal === 0} onCheckedChange={p.onSkipPackaging} />
+          <span className="field-label">Skip packaging</span>
+          {p.skipPackaging && <span className="text-warning text-xs">No EAR/WAR is produced: not for deploy builds</span>}
+          {p.skipPackaging && picked && <span className="text-muted-foreground text-xs">(not applied to tiers with picked modules)</span>}
+        </label>
+      </Hint>
 
       <div className="ml-auto flex items-center gap-2 self-end">
         {p.running ? (
@@ -251,7 +259,7 @@ export function RunControls(p: Props) {
         <AccordionItem value="modules">
           <AccordionTrigger>
             Modules
-            <span className="text-foreground font-mono text-xs font-normal tracking-normal normal-case">{modulesSummary}</span>
+            <span className="text-foreground max-w-[40ch] truncate font-mono text-xs font-normal tracking-normal normal-case">{modulesSummary}</span>
           </AccordionTrigger>
           <AccordionContent>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -265,10 +273,12 @@ export function RunControls(p: Props) {
                   disabled={p.running}
                 />
               ))}
-              <label className="ml-2 flex items-center gap-2" title="Also build the modules the picked ones depend on (-am), within the tier. Lower tiers still come from ~/.m2.">
-                <Switch checked={p.alsoMake} disabled={p.running || !picked} onCheckedChange={p.onAlsoMake} />
-                <span className="field-label">Also make</span>
-              </label>
+              <Hint label="Also build the modules the picked ones depend on (-am), within the tier. Lower tiers still come from ~/.m2.">
+                <label className="ml-2 flex items-center gap-2">
+                  <Switch checked={p.alsoMake} disabled={p.running || !picked} onCheckedChange={p.onAlsoMake} />
+                  <span className="field-label">Also make</span>
+                </label>
+              </Hint>
             </div>
           </AccordionContent>
         </AccordionItem>
