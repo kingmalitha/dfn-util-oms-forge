@@ -2,13 +2,14 @@
  * Release note stage: the commit range per tier, the ticket rows, JIRA summaries and the Word document.
  * Read-only git (never fetch or checkout); the only writes are the note files.
  */
-import { join } from "@tauri-apps/api/path";
+import { appDataDir, join } from "@tauri-apps/api/path";
 import { exists, mkdir, readDir, readFile, stat, writeFile } from "@tauri-apps/plugin-fs";
 import templateUrl from "@/assets/release-note.template.docx?url";
 import { uniqueName } from "./evidence";
 import { lastRelCommit, logRange } from "./git";
 import { getIssues, type JiraIssue } from "./jira";
 import type { NoteData, NoteItem } from "./noteDoc";
+import type { AskField } from "./noteMapping";
 import { saveNoteDraft, type NoteDraft, type NoteRangeMode } from "./noteDraft";
 import { previousRelease, safeName, saveRelease, type NoteRange, type ReleaseRecord } from "./release";
 import { collectTickets, formatNoteDate, type Collected, type Commit, type TicketRow, type TierCommits } from "./releaseNote";
@@ -155,23 +156,79 @@ export async function labelFromNote(path: string): Promise<string> {
   }
 }
 
-async function loadTemplate(path: string): Promise<Uint8Array> {
+export async function loadTemplate(path: string): Promise<Uint8Array> {
   if (path.trim()) return readFile(path.trim());
   const res = await fetch(templateUrl);
   if (!res.ok) throw new Error(`The built-in release note template could not be loaded (HTTP ${res.status})`);
   return new Uint8Array(await res.arrayBuffer());
 }
 
-const items = (rows: TicketRow[], type: TicketRow["type"]): NoteItem[] => {
-  const list = rows.filter((r) => r.include && r.type === type).map((r) => ({ reference: r.key || "-", description: r.title.trim() || "-" }));
-  return list.length > 0 ? list : [{ reference: "-", description: "-" }];
+const items = (rows: TicketRow[], type: TicketRow["type"], jiraBase: string): NoteItem[] => {
+  const list = rows
+    .filter((r) => r.include && r.type === type)
+    .map((r) => ({ reference: r.key || "-", description: r.title.trim() || "-", type: r.type, link: r.key && jiraBase ? `${jiraBase}/browse/${r.key}` : "" }));
+  return list.length > 0 ? list : [{ reference: "-", description: "-", type, link: "" }];
 };
+
+const LAST_INPUTS_KEY = "oms-forge.noteInputs";
+
+/** The last answers given to the "ask when generating" fields of a workspace (prefilled next time). */
+export function loadLastInputs(profile: string): Record<string, string> {
+  try {
+    const all = JSON.parse(localStorage.getItem(LAST_INPUTS_KEY) ?? "{}") as Record<string, Record<string, string>>;
+    return all[profile] ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function rememberInputs(profile: string, values: Record<string, string> | undefined): void {
+  if (!values || Object.keys(values).length === 0) return;
+  try {
+    const all = JSON.parse(localStorage.getItem(LAST_INPUTS_KEY) ?? "{}") as Record<string, Record<string, string>>;
+    all[profile] = { ...all[profile], ...values };
+    localStorage.setItem(LAST_INPUTS_KEY, JSON.stringify(all));
+  } catch {
+    // Not remembering the answers is harmless.
+  }
+}
+
+/** The "ask when generating" fields of the workspace's template mapping (empty when the template cannot be read). */
+export async function noteAskFields(settings: Settings, profileName: string): Promise<AskField[]> {
+  const note = (profileByName(settings, profileName) ?? getActiveProfile(settings)).release.note;
+  try {
+    const { askFields } = await import("./noteMapping");
+    const { scanTemplate } = await import("./noteDoc");
+    return askFields(scanTemplate(await loadTemplate(note.templatePath)), note.mapping, note.variables);
+  } catch {
+    return [];
+  }
+}
+
+/** Render the template of a note config with sample data into <appData>
+ote-previewpreview.docx and return the path. */
+export async function writeMappingPreview(note: ReleaseConfig["note"], workspace: string): Promise<string> {
+  const { askFields, buildTemplateData, sampleData } = await import("./noteMapping");
+  const { renderNote, scanTemplate } = await import("./noteDoc");
+  const tpl = await loadTemplate(note.templatePath);
+  const tags = scanTemplate(tpl);
+  const inputs: Record<string, string> = {};
+  for (const f of askFields(tags, note.mapping, note.variables)) inputs[f.key] = f.default || `<${f.prompt}>`;
+  const bytes = renderNote(tpl, buildTemplateData(tags, note.mapping, { data: sampleData(workspace), workspace, variables: note.variables, inputs, now: new Date() }));
+  const dir = await join(await appDataDir(), "note-preview");
+  await mkdir(dir, { recursive: true });
+  const path = await join(dir, "preview.docx");
+  await writeFile(path, bytes);
+  return path;
+}
 
 export interface NoteOptions {
   /** An earlier note to take the revision history from; empty = find one below the destination. */
   historyPath?: string;
   /** Start a fresh history (no earlier note exists). */
   noHistory?: boolean;
+  /** Answers to the "ask when generating" fields of the template mapping, by field key. */
+  inputs?: Record<string, string>;
 }
 
 export class NeedHistoryError extends Error {}
@@ -199,7 +256,7 @@ export async function renderNoteDoc(rec: NoteSource, settings: Settings, opts: N
   if (!author) throw new Error("Set the release author first (Settings > Release > Release note).");
 
   // Loaded on demand: the Word libraries are only needed here.
-  const { readHistoryRows, renderNote } = await import("./noteDoc");
+  const { readHistoryRows, renderNote, scanTemplate } = await import("./noteDoc");
   let history: NoteData["history"] = [];
   let historySource = "";
   if (!opts.noHistory) {
@@ -227,6 +284,7 @@ export async function renderNoteDoc(rec: NoteSource, settings: Settings, opts: N
   const fromPomCore = env?.core ? "" : await pomVer("core", "Core");
   const fromPomCountry = env?.country ? "" : await pomVer("country", "Country");
   const branch = rec.type === "hotfix" ? (rec.tiers.custom?.branch ?? "-") : "-";
+  const jiraBase = settings.jira.baseUrl.trim().replace(/\/+$/, "");
   const data: NoteData = {
     label: rec.label,
     lastLabel: rec.lastLabel || "-",
@@ -236,14 +294,25 @@ export async function renderNoteDoc(rec: NoteSource, settings: Settings, opts: N
     coreVersion: env?.core || (rec.tiers.core?.version ? `${rec.tiers.core.version} (Core)` : fromPomCore || "-"),
     countryVersion: env?.country || (rec.tiers.country?.version ? `${rec.tiers.country.version} (Country)` : fromPomCountry || "-"),
     history,
-    newFeatures: items(rows, "NEW"),
-    changed: items(rows, "CHG"),
-    removed: items(rows, "REMOVED"),
-    defects: items(rows, "BUG"),
+    newFeatures: items(rows, "NEW", jiraBase),
+    changed: items(rows, "CHG", jiraBase),
+    removed: items(rows, "REMOVED", jiraBase),
+    defects: items(rows, "BUG", jiraBase),
   };
 
-  const templatePath = profile.release.note.templatePath.trim();
-  const bytes = renderNote(await loadTemplate(templatePath), data);
+  const note = profile.release.note;
+  const templatePath = note.templatePath.trim();
+  const template = await loadTemplate(templatePath);
+  // The template mapping decides which value each placeholder gets; no rows = match by name (the usual placeholders render as before).
+  const { buildTemplateData } = await import("./noteMapping");
+  const values = buildTemplateData(scanTemplate(template), note.mapping, {
+    data,
+    workspace: profile.name,
+    variables: note.variables,
+    inputs: opts.inputs ?? {},
+    now: new Date(),
+  });
+  const bytes = renderNote(template, values);
   return { bytes, historySource, templatePath };
 }
 
@@ -261,7 +330,8 @@ export async function generateNote(rec: ReleaseRecord, settings: Settings, opts:
   await writeFile(notePath, bytes);
   await writeFile(await join(rec.dir, fileName), bytes);
 
-  const next: ReleaseRecord = { ...rec, notePath, noteTemplate: templatePath || BUILTIN_TEMPLATE, noteAt: Date.now(), historySource: historySource || undefined };
+  const next: ReleaseRecord = { ...rec, notePath, noteTemplate: templatePath || BUILTIN_TEMPLATE, noteAt: Date.now(), historySource: historySource || undefined, noteInputs: opts.inputs };
+  rememberInputs(rec.profile, opts.inputs);
   await saveRelease(next);
   return next;
 }
@@ -277,7 +347,8 @@ export async function generateDraftNote(draft: NoteDraft, settings: Settings, ou
   const notePath = sameDir ? draft.notePath! : await join(folder, await uniqueName(folder, fileName, draft.createdAt));
   await writeFile(notePath, bytes);
   await writeFile(await join(draft.dir, fileName), bytes);
-  const next: NoteDraft = { ...draft, outDir: folder, notePath, noteTemplate: templatePath || BUILTIN_TEMPLATE, noteAt: Date.now(), historySource: historySource || undefined };
+  const next: NoteDraft = { ...draft, outDir: folder, notePath, noteTemplate: templatePath || BUILTIN_TEMPLATE, noteAt: Date.now(), historySource: historySource || undefined, inputs: opts.inputs };
+  rememberInputs(draft.profile, opts.inputs);
   await saveNoteDraft(next);
   return next;
 }

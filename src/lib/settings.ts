@@ -64,6 +64,36 @@ export const EVIDENCE_FORMATS: readonly EvidenceFormat[] = ["pdf", "docx"];
 /** MAIN releases from each tier's configured release branch; HOTFIX releases from a branch picked per tier. */
 export type ReleaseType = "main" | "hotfix";
 
+/**
+ * One placeholder of a release note template and where its value comes from. `source` is one of a closed list (see lib/noteMapping.ts):
+ * field:<name>, list:<name>, item:<field>, text, ask, var:<variable name>, empty. Plain data: nothing in it is ever executed.
+ */
+export interface NoteMapEntry {
+  tag: string;
+  source: string;
+  /** Fixed text. */
+  text?: string;
+  /** Date pattern of "today" (default dd/MM/yyyy). */
+  format?: string;
+  /** Question shown when generating ("ask") and its default answer. */
+  prompt?: string;
+  default?: string;
+  /** Rows of the placeholders inside a section (list sources). */
+  item?: NoteMapEntry[];
+}
+
+/** The placeholder mapping of one template (`templatePath`: "" = built-in). Rows are a list so a workspace override replaces them as a whole. */
+export interface NoteMapping {
+  templatePath: string;
+  entries: NoteMapEntry[];
+}
+
+/** A named value a mapping can use (e.g. Author, JIRA project). */
+export interface NoteVariable {
+  name: string;
+  value: string;
+}
+
 /** Release note settings of a profile. The text lists are comma separated (edited as plain text). */
 export interface ReleaseNoteConfig {
   /** A .docx template with docxtemplater placeholders; empty means the built-in template. */
@@ -77,6 +107,10 @@ export interface ReleaseNoteConfig {
   excludedTypes: string;
   /** When the commits of one JIRA ID disagree on the type, the first listed wins. */
   typePriority: string;
+  /** Where each placeholder of the template gets its value; no rows = match the placeholders by name. */
+  mapping: NoteMapping;
+  /** User-defined variables a mapping row can pick as its source. */
+  variables: NoteVariable[];
 }
 
 /** Per-profile release definition (Settings, Release tab). */
@@ -111,6 +145,8 @@ export function defaultReleaseNote(): ReleaseNoteConfig {
     typeMap: DEFAULT_TYPE_MAP,
     excludedTypes: DEFAULT_EXCLUDED_TYPES,
     typePriority: DEFAULT_TYPE_PRIORITY,
+    mapping: { templatePath: "", entries: [] },
+    variables: [],
   };
 }
 
@@ -398,6 +434,37 @@ function normalizeTier(t: StoredTier | undefined, root: string, seed: string[]):
   };
 }
 
+const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+
+function normalizeMapEntries(raw: unknown, depth = 0): NoteMapEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: NoteMapEntry[] = [];
+  for (const r of raw) {
+    if (!isPlain(r) || typeof r.tag !== "string" || !r.tag || seen.has(r.tag)) continue;
+    seen.add(r.tag);
+    const e: NoteMapEntry = { tag: r.tag, source: str(r.source) ?? "empty" };
+    for (const k of ["text", "format", "prompt", "default"] as const) {
+      const v = str(r[k]);
+      if (v !== undefined) e[k] = v;
+    }
+    if (depth < 1 && Array.isArray(r.item)) e.item = normalizeMapEntries(r.item, depth + 1);
+    out.push(e);
+  }
+  return out;
+}
+
+/** Migration: settings stored before template mapping have no mapping rows and no variables. */
+function normalizeMapping(raw: unknown): NoteMapping {
+  const m = isPlain(raw) ? raw : {};
+  return { templatePath: str(m.templatePath) ?? "", entries: normalizeMapEntries(m.entries) };
+}
+
+function normalizeVariables(raw: unknown): NoteVariable[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((v): v is NoteVariable => isPlain(v) && typeof v.name === "string" && typeof v.value === "string" && v.name.trim() !== "").map((v) => ({ name: v.name.trim(), value: v.value }));
+}
+
 /** Migration: profiles stored before releases existed get the defaults. */
 function normalizeRelease(r: StoredProfile["release"], profileId?: string): ReleaseConfig {
   const d = profileId === SFC_PROFILE.id ? sfcRelease(defaultRelease()) : defaultRelease();
@@ -433,6 +500,8 @@ function normalizeRelease(r: StoredProfile["release"], profileId?: string): Rele
       typeMap: r?.note?.typeMap?.trim() ? r.note.typeMap : d.note.typeMap,
       excludedTypes: r?.note?.excludedTypes ?? d.note.excludedTypes,
       typePriority: r?.note?.typePriority?.trim() ? r.note.typePriority : d.note.typePriority,
+      mapping: normalizeMapping(r?.note?.mapping),
+      variables: normalizeVariables(r?.note?.variables),
     },
   };
 }

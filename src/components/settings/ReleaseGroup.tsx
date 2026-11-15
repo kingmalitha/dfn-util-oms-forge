@@ -8,6 +8,7 @@ import { resolveDestination } from "@/lib/release";
 import { EVIDENCE_FORMATS, TIER_KEYS, defaultRelease, tierRole, type EvidenceFormat, type ReleaseStep, type TierKey } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 import { Field, FileInput, Overridable, PathInput, SectionHead, useSettingsCtx, type SettingsGroupDef } from "./shared";
+import { TemplateMappingEditor, VariablesEditor } from "./TemplateMapping";
 
 const BRANCH_PREF = /^(main|master|develop|development|release)/i;
 
@@ -362,6 +363,14 @@ export const releaseGroup: SettingsGroupDef = {
                   {(v, set) => <Input value={v} onChange={(e) => set(e.target.value)} className="font-mono text-xs" />}
                 </Overridable>
               </div>
+            </div>
+            <div className="bg-card space-y-4 border p-5">
+              <ScopeHead suffix="variables" />
+              <VariablesEditor />
+            </div>
+            <div className="bg-card space-y-4 border p-5">
+              <ScopeHead suffix="template mapping" />
+              <TemplateMappingEditor />
             </div>
           </div>
         </>

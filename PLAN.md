@@ -101,7 +101,7 @@ src/
   lib/artifacts.ts                ~/.m2 cleanup scan and validated delete
   lib/useBuild.ts                 React hook wiring the runner to the UI
   lib/release.ts, pipeline.ts, preflight.ts, evidence*.ts, resultBlock.ts, useRelease.ts   the release flow
-  lib/releaseNote.ts, noteGen.ts, noteDoc.ts, noteDraft.ts, useNoteRows.ts   release notes (release flow and standalone page)
+  lib/releaseNote.ts, noteGen.ts, noteDoc.ts, noteMapping.ts, noteDraft.ts, useNoteRows.ts   release notes (release flow and standalone page); noteMapping = template placeholder mapping
   lib/jira.ts, jiraTestState.ts, secrets.ts   JIRA service; credential store wrappers
   lib/integrations.ts             Apps page registry
   lib/mcp/                        MCP over HTTP: protocol, tools, runData, store, token, useMcpServer, attention
@@ -137,6 +137,8 @@ src-tauri/                        plugin registration, mcp.rs, keyring commands,
 - Notes page: writing to a UNC folder via Open folder.
 - Workspaces: a country suffix in the detected environment line (skipped: deriving it from folder names needs brokerage-specific naming rules).
 - Release: free-disk-space check (needs a shell permission); evidence zip and surefire XML copy (cut from the spec).
+
+- Release note template mapping (implemented, awaiting try-out, see DONE.md): open ideas are custom delimiters, nested-section rows, a "Open preview in Word" action (needs a shell capability) and per-note-type rows from JIRA fields.
 
 ### Out of scope
 Git commit/push, deployment/Ansible, database access, code signing (for now).

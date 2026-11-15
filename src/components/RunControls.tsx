@@ -292,9 +292,6 @@ export function RunControls(p: Props) {
         </AccordionItem>
       </Accordion>
       </div>
-      <div className="text-muted-foreground hidden border-t px-5 py-1 text-[10px] tracking-wider group-focus-within/card:block">
-        ←/→ choose · Enter next · Shift+Enter back
-      </div>
     </div>
     </div>
   );

@@ -4,6 +4,7 @@
  */
 import Docxtemplater from "docxtemplater";
 import PizZip from "pizzip";
+import { scanText, type TemplateTag } from "./noteMapping";
 
 export interface HistoryRow {
   date: string;
@@ -15,6 +16,10 @@ export interface HistoryRow {
 export interface NoteItem {
   reference: string;
   description: string;
+  /** Note type (NEW, CHG, BUG, REMOVED); only used by a mapped template. */
+  type?: string;
+  /** JIRA browse link ("" when no JIRA base URL is set); only used by a mapped template. */
+  link?: string;
 }
 
 /** Everything the template placeholders can use. */
@@ -85,8 +90,23 @@ export function readReleaseLabel(bytes: Uint8Array): string {
   return paras.slice(i + 1).find((p) => p) ?? "";
 }
 
+/** The text of the body, headers and footers (one line per paragraph), for finding the placeholders. */
+export function templateText(bytes: Uint8Array): string {
+  const zip = new PizZip(bytes);
+  const names = Object.keys(zip.files).filter((n) => /^word\/(document|header\d*|footer\d*)\.xml$/.test(n));
+  if (!names.includes("word/document.xml")) throw new Error("Not a Word document (word/document.xml is missing)");
+  return names
+    .map((n) => [...zip.file(n)!.asText().matchAll(/<w:p[ >][\s\S]*?<\/w:p>/g)].map((m) => textOf(m[0])).join("\n"))
+    .join("\n");
+}
+
+/** The placeholders of a template: single tags and sections with their inner tags. */
+export function scanTemplate(bytes: Uint8Array): TemplateTag[] {
+  return scanText(templateText(bytes));
+}
+
 /** Fill the template. Throws an Error with a readable message when a placeholder is malformed. */
-export function renderNote(template: Uint8Array, data: NoteData): Uint8Array {
+export function renderNote(template: Uint8Array, data: object): Uint8Array {
   try {
     const doc = new Docxtemplater(new PizZip(template), { paragraphLoop: true, linebreaks: true });
     doc.render(data);

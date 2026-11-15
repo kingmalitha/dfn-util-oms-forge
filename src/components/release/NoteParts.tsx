@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { open as openUrl } from "@tauri-apps/plugin-shell";
 import { ChevronDown, ChevronRight, ExternalLink, FolderOpen, Plus, RefreshCw, Trash2 } from "lucide-react";
@@ -6,9 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TablePager } from "@/components/ui/table-pager";
-import { BUILTIN_TEMPLATE } from "@/lib/noteGen";
+import { BUILTIN_TEMPLATE, loadLastInputs, noteAskFields } from "@/lib/noteGen";
+import type { AskField } from "@/lib/noteMapping";
 import { NOTE_TYPES, type NoteType } from "@/lib/releaseNote";
-import { isIntegrationEnabled, tierRole, type Settings } from "@/lib/settings";
+import { getActiveProfile, isIntegrationEnabled, profileByName, tierRole, type Settings } from "@/lib/settings";
 import type { NoteRowsApi } from "@/lib/useNoteRows";
 import { cn } from "@/lib/utils";
 
@@ -148,6 +149,49 @@ export function NoteTable({ n, settings, onCollect, actions }: TableProps) {
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * The "ask when generating" fields of the workspace's template mapping and their answers. An answer starts as the one saved
+ * with the note, else the last one given in this workspace, else the field's default.
+ */
+export function useNoteInputs(settings: Settings, profileName: string, saved?: Record<string, string>) {
+  const note = (profileByName(settings, profileName) ?? getActiveProfile(settings)).release.note;
+  const sig = useMemo(() => JSON.stringify([note.templatePath, note.mapping, note.variables]), [note]);
+  const [fields, setFields] = useState<AskField[]>([]);
+  const [values, setValues] = useState<Record<string, string>>(saved ?? {});
+  useEffect(() => {
+    let alive = true;
+    void noteAskFields(settings, profileName).then((f) => {
+      if (!alive) return;
+      setFields(f);
+      const last = loadLastInputs(profileName);
+      setValues((cur) => Object.fromEntries(f.map((x) => [x.key, cur[x.key] ?? saved?.[x.key] ?? last[x.key] ?? x.default])));
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sig, profileName]);
+  return { fields, values, set: (key: string, v: string) => setValues((cur) => ({ ...cur, [key]: v })) };
+}
+
+/** Inputs for the template's "ask when generating" placeholders (nothing when the mapping has none). */
+export function NoteInputsFields({ inputs }: { inputs: ReturnType<typeof useNoteInputs> }) {
+  if (inputs.fields.length === 0) return null;
+  return (
+    <div className="space-y-2">
+      <div className="field-label">Template inputs</div>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        {inputs.fields.map((f) => (
+          <label key={f.key} className="flex min-w-0 flex-col gap-1.5">
+            <span className="field-label">{f.prompt}</span>
+            <Input value={inputs.values[f.key] ?? ""} onChange={(e) => inputs.set(f.key, e.target.value)} />
+          </label>
+        ))}
+      </div>
+    </div>
   );
 }
 

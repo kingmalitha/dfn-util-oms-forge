@@ -125,6 +125,8 @@ export interface ReleaseRecord {
   notePath?: string;
   noteTemplate?: string;
   noteAt?: number;
+  /** Answers given to the "ask when generating" fields of the template mapping (by field key). */
+  noteInputs?: Record<string, string>;
   /** Why the release did not finish (delivery or artifact error). */
   error?: string;
 }

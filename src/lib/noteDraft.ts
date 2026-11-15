@@ -32,6 +32,8 @@ export interface NoteDraft {
   notePath?: string;
   noteTemplate?: string;
   noteAt?: number;
+  /** Answers given to the "ask when generating" fields of the template mapping (by field key). */
+  inputs?: Record<string, string>;
 }
 
 async function notesRoot(): Promise<string> {

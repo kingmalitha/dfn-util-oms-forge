@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { ArrowLeft, ArrowRight, Check, ClipboardCopy, FileText, FolderOpen, Plus, Save, ScrollText, Trash2 } from "lucide-react";
 import { FilePath, KV, Panel } from "@/components/release/parts";
-import { NoteGenerateFields, NoteTable, pickHistoryFile, short } from "@/components/release/NoteParts";
+import { NoteGenerateFields, NoteInputsFields, NoteTable, pickHistoryFile, short, useNoteInputs } from "@/components/release/NoteParts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
@@ -78,6 +78,7 @@ function NoteEditor({ settings, records, onSaveSettings, draft, onSaved, onBack 
   const labelEditedRef = useRef(labelEdited);
   labelEditedRef.current = labelEdited;
   const { error, setError } = n;
+  const inputs = useNoteInputs(settings, profile.name, draft?.inputs);
 
   const modeOf = (k: TierKey): NoteRangeMode => modes[k] ?? "rel";
 
@@ -245,7 +246,7 @@ function NoteEditor({ settings, records, onSaveSettings, draft, onSaved, onBack 
     try {
       if (who !== settings.releaseAuthor.trim()) await onSaveSettings({ releaseAuthor: who });
       const d = await persist();
-      const next = await generateDraftNote(d, { ...settings, releaseAuthor: who }, outDir, { historyPath, noHistory });
+      const next = await generateDraftNote(d, { ...settings, releaseAuthor: who }, outDir, { historyPath, noHistory, inputs: inputs.values });
       setSaved(next);
       onSaved();
       setNeedHistory(false);
@@ -468,6 +469,7 @@ function NoteEditor({ settings, records, onSaveSettings, draft, onSaved, onBack 
               </div>
               <span className="text-muted-foreground text-xs">Default: the release destination folder, then the label. A folder you choose here is granted write access.</span>
             </div>
+            <NoteInputsFields inputs={inputs} />
             <div className="flex flex-wrap items-center gap-3">
               <Button disabled={busy || n.loading} onClick={() => void generate()}>
                 <FileText /> Generate release note

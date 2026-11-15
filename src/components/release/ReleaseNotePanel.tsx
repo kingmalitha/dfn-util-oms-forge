@@ -10,7 +10,7 @@ import { TIER_KEYS, getActiveProfile, profileByName, tierLabel, tierPath, tierRo
 import { useNoteRows } from "@/lib/useNoteRows";
 import type { ReleaseApi } from "@/lib/useRelease";
 import { FilePath, Panel } from "./parts";
-import { NoteGenerateFields, NoteTable, pickHistoryFile, short } from "./NoteParts";
+import { NoteGenerateFields, NoteInputsFields, NoteTable, pickHistoryFile, short, useNoteInputs } from "./NoteParts";
 
 interface Props {
   settings: Settings;
@@ -34,6 +34,7 @@ export function ReleaseNotePanel({ settings, rel, rec, onSaveSettings }: Props) 
   const [author, setAuthor] = useState(settings.releaseAuthor);
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState("");
+  const inputs = useNoteInputs(settings, rec.profile, rec.noteInputs);
   const started = useRef(false);
 
   /** Collect the commits of the given ranges into rows (keeping edits), then fill titles from JIRA. */
@@ -113,7 +114,7 @@ export function ReleaseNotePanel({ settings, rel, rec, onSaveSettings }: Props) 
     try {
       if (who !== settings.releaseAuthor.trim()) await onSaveSettings({ releaseAuthor: who });
       const saved = await persist();
-      const next = await generateNote(saved, { ...settings, releaseAuthor: who }, { historyPath, noHistory });
+      const next = await generateNote(saved, { ...settings, releaseAuthor: who }, { historyPath, noHistory, inputs: inputs.values });
       await rel.update(next);
       setNeedHistory(false);
       setInfo("Release note written");
@@ -203,6 +204,7 @@ export function ReleaseNotePanel({ settings, rel, rec, onSaveSettings }: Props) 
             busy={busy}
             onNoHistory={() => void generate(true)}
           />
+          <NoteInputsFields inputs={inputs} />
           <div className="flex flex-wrap items-center gap-3">
             <Button disabled={busy || loading} onClick={() => void generate()}>
               <FileText /> Generate release note
