@@ -1,7 +1,9 @@
+import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { GIT_ACTIONS } from "@/lib/gitCommands";
-import { SectionHead, type SettingsGroupDef } from "./shared";
+import { Overridable, SectionHead, type SettingsGroupDef } from "./shared";
 
 export const gitGroup: SettingsGroupDef = {
   id: "git",
@@ -55,5 +57,45 @@ export const gitGroup: SettingsGroupDef = {
         );
       },
     },
+    {
+      id: "trace",
+      label: "Trace",
+      render: ({ rec }) => (
+        <>
+          <SectionHead title="Trace" desc="The Trace page checks a change against these branches in every tier repo." />
+          <div className="bg-card space-y-4 border p-5">
+            <h3 className="panel-title">{rec ? rec.name || "(unnamed)" : "Defaults"}</h3>
+            <Overridable<string[]>
+              path="traceBranchPatterns"
+              label="Branch patterns"
+              hint="Comma separated; * matches any text. Matched against short branch names, local and origin (for example development, hotfix/*)."
+            >
+              {(v, set) => <PatternsInput value={v} onChange={set} />}
+            </Overridable>
+          </div>
+        </>
+      ),
+    },
   ],
 };
+
+/** Comma separated list editor that keeps the raw text while typing. */
+function PatternsInput({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const [text, setText] = useState(value.join(", "));
+  const parse = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
+  useEffect(() => {
+    if (parse(text).join("\n") !== value.join("\n")) setText(value.join(", "));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  return (
+    <Input
+      value={text}
+      className="font-mono text-xs"
+      placeholder="main, develop*, release/*"
+      onChange={(e) => {
+        setText(e.target.value);
+        onChange(parse(e.target.value));
+      }}
+    />
+  );
+}

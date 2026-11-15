@@ -186,6 +186,8 @@ export interface Profile {
   baseBranch: string;
   tiers: Record<TierKey, TierConfig>;
   release: ReleaseConfig;
+  /** Branch name patterns (`*` glob, short names) the Trace page checks a change against. */
+  traceBranchPatterns: string[];
 }
 
 /** The overridable part of a tier. */
@@ -198,6 +200,7 @@ export interface ProfileDefaults {
   baseBranch: string;
   tiers: Record<TierKey, TierDefaults>;
   release: ReleaseConfig;
+  traceBranchPatterns: string[];
 }
 
 /** Objects merge key by key; arrays and primitives are replaced as a whole. */
@@ -307,6 +310,8 @@ function sfcRelease(r: ReleaseConfig): ReleaseConfig {
 }
 
 const SFC_BASE_BRANCH = "development_sfc";
+const DEFAULT_TRACE_PATTERNS = ["main", "master", "develop*"];
+const SFC_TRACE_PATTERNS = ["development", "hotfix/*", "release/*"];
 const SFC_SKIP_MODULES: Record<TierKey, string[]> = {
   core: ["OMSPkg", "PostIntegration"],
   country: ["CountryPackage"],
@@ -322,6 +327,7 @@ export function defaultProfileDefaults(jdkId = DEFAULT_JDK.id): ProfileDefaults 
     baseBranch: "",
     tiers: { core: tier(), country: tier(), custom: tier() },
     release: defaultRelease(),
+    traceBranchPatterns: [...DEFAULT_TRACE_PATTERNS],
   };
 }
 
@@ -338,6 +344,7 @@ export const SFC_PROFILE: ProfileRecord = {
   },
   overrides: {
     baseBranch: SFC_BASE_BRANCH,
+    traceBranchPatterns: SFC_TRACE_PATTERNS,
     tiers: {
       core: { skipModules: SFC_SKIP_MODULES.core },
       country: { extraArgs: "-DforkCount=0", skipModules: SFC_SKIP_MODULES.country },
@@ -527,6 +534,10 @@ export function normalizeProfile(p: StoredProfile): Profile {
       custom: normalizeTier(p.tiers?.custom, root, seed("custom")),
     },
     release: normalizeRelease(p.release, p.id),
+    // Migration: missing patterns get the generic default (the seeded SFC profile gets its own).
+    traceBranchPatterns: Array.isArray(p.traceBranchPatterns)
+      ? p.traceBranchPatterns.filter((x): x is string => typeof x === "string" && x.trim() !== "").map((x) => x.trim())
+      : [...(p.id === SFC_PROFILE.id ? SFC_TRACE_PATTERNS : DEFAULT_TRACE_PATTERNS)],
   };
 }
 
@@ -580,6 +591,7 @@ function extractDefaults(p: Profile): ProfileDefaults {
     baseBranch: p.baseBranch,
     tiers: { core: tier("core"), country: tier("country"), custom: tier("custom") },
     release: p.release,
+    traceBranchPatterns: p.traceBranchPatterns,
   };
 }
 
@@ -612,6 +624,12 @@ export function normalizeSettings(raw: StoredSettings | undefined): Settings {
   if (isPlain(raw.defaults)) {
     defaults = extractDefaults(normalizeProfile({ ...(raw.defaults as StoredProfile), id: "_" }));
     profiles = (stored ?? d.profiles).map((p) => normalizeRecord(p, defaults));
+    // Migration: stored before the Trace page, the seeded SFC workspace gets its branch patterns as an override.
+    if (raw.defaults.traceBranchPatterns === undefined) {
+      for (const p of profiles) {
+        if (p.id === SFC_PROFILE.id && p.overrides.traceBranchPatterns === undefined) p.overrides.traceBranchPatterns = [...SFC_TRACE_PATTERNS];
+      }
+    }
   } else if (stored) {
     // Migration: profiles held every field. The active (else first) profile becomes the shared defaults;
     // each profile keeps only the fields that differ from them as overrides.
@@ -735,6 +753,7 @@ export function resolveRecord(defaults: ProfileDefaults, rec: ProfileRecord): Pr
     baseBranch: m.baseBranch,
     tiers: { core: tier("core"), country: tier("country"), custom: tier("custom") },
     release: m.release,
+    traceBranchPatterns: m.traceBranchPatterns,
   };
 }
 

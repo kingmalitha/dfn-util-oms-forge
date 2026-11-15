@@ -301,6 +301,106 @@
           ]
         },
         {
+          "name": "git-trace-grep",
+          "cmd": "git",
+          "args": [
+            "log",
+            "--all",
+            "--no-merges",
+            "-i",
+            "--fixed-strings",
+            {
+              "validator": "^--grep=[^\\x00-\\x1f]{1,200}$"
+            },
+            "--format=%H%x1f%h%x1f%an%x1f%cI%x1f%B%x1e",
+            {
+              "validator": "^--since=[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            },
+            "-n",
+            "5000"
+          ]
+        },
+        {
+          "name": "git-trace-verify",
+          "cmd": "git",
+          "args": [
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            {
+              "validator": "^[0-9a-f]{7,40}[\\^][{]commit[}]$"
+            }
+          ]
+        },
+        {
+          "name": "git-trace-show",
+          "cmd": "git",
+          "args": [
+            "log",
+            "-1",
+            "--format=%H%x1f%h%x1f%an%x1f%cI%x1f%B%x1e",
+            {
+              "validator": "^[0-9a-f]{40}$"
+            }
+          ]
+        },
+        {
+          "name": "git-trace-refs",
+          "cmd": "git",
+          "args": [
+            "for-each-ref",
+            "--format=%(refname)|%(objectname)",
+            "refs/heads",
+            "refs/remotes"
+          ]
+        },
+        {
+          "name": "git-trace-ancestor",
+          "cmd": "git",
+          "args": [
+            "merge-base",
+            "--is-ancestor",
+            {
+              "validator": "^[0-9a-f]{40}$"
+            },
+            {
+              "validator": "^refs/(heads|remotes)/[A-Za-z0-9._/@+-]+$"
+            }
+          ]
+        },
+        {
+          "name": "git-trace-cherry",
+          "cmd": "git",
+          "args": [
+            "log",
+            "--cherry-mark",
+            "--left-right",
+            "--no-merges",
+            "--format=%m%x1f%H%x1f%h%x1f%at%x1f%s",
+            {
+              "validator": "^[0-9a-f]{40}[.]{3}refs/(heads|remotes)/[A-Za-z0-9._/@+-]+$"
+            }
+          ]
+        },
+        {
+          "name": "git-trace-grep-ref",
+          "cmd": "git",
+          "args": [
+            "log",
+            {
+              "validator": "^refs/(heads|remotes)/[A-Za-z0-9._/@+-]+$"
+            },
+            "-i",
+            "--fixed-strings",
+            {
+              "validator": "^--grep=[^\\x00-\\x1f]{1,200}$"
+            },
+            "--format=%H%x1f%h%x1f%B%x1e",
+            "-n",
+            "5000"
+          ]
+        },
+        {
           "name": "ide-code-version",
           "cmd": "code.cmd",
           "args": [

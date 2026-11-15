@@ -1,9 +1,9 @@
 import { useEffect } from "react";
-import { Blocks, FlaskConical, Hammer, HardDrive, History, Rocket, ScrollText, Settings, type LucideIcon } from "lucide-react";
+import { Blocks, FlaskConical, GitCommitHorizontal, Hammer, HardDrive, History, Rocket, ScrollText, Settings, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { navTile } from "@/components/navTile";
 
-export type Page = "build" | "tests" | "history" | "release" | "notes" | "integrations" | "artifacts" | "settings";
+export type Page = "build" | "tests" | "history" | "release" | "notes" | "integrations" | "artifacts" | "trace" | "settings";
 
 const TOP: { page: Page; label: string; short: string; icon: LucideIcon; key: string }[] = [
   { page: "build", label: "Build", short: "Build", icon: Hammer, key: "1" },
@@ -13,8 +13,9 @@ const TOP: { page: Page; label: string; short: string; icon: LucideIcon; key: st
   { page: "notes", label: "Release notes", short: "Notes", icon: ScrollText, key: "5" },
   { page: "artifacts", label: "Artifacts", short: "Artifact", icon: HardDrive, key: "6" },
   { page: "integrations", label: "Apps", short: "Apps", icon: Blocks, key: "7" },
+  { page: "trace", label: "Trace", short: "Trace", icon: GitCommitHorizontal, key: "8" },
 ];
-const SETTINGS = { page: "settings" as Page, label: "Settings", short: "Settings", icon: Settings, key: "8" };
+const SETTINGS = { page: "settings" as Page, label: "Settings", short: "Settings", icon: Settings, key: "9" };
 const ALL = [...TOP, SETTINGS];
 
 interface Props {
@@ -29,7 +30,7 @@ interface Props {
   releasing?: boolean;
 }
 
-/** Icon-only page switcher (VS Code style). Ctrl+1..8 jump to a page. */
+/** Icon-only page switcher (VS Code style). Ctrl+1..9 jump to a page. */
 export function Sidebar({ page, onPage, running, testFailures, releasing }: Props) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

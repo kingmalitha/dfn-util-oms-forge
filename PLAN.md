@@ -60,8 +60,8 @@ Core → Country → Custom. It has a modern UI and is brokerage-neutral: tier f
 
 ## UI navigation
 
-- Icon sidebar with labels (`Sidebar.tsx`), Ctrl+1..8: **Build** (1), **Tests** (2), **History** (3), **Release** (4), **Notes** (5), **Artifacts** (6, label "ARTIFACT"),
-  **Apps** (7), **Settings** (8, pinned at the bottom). Pages can be switched during a run. Ctrl+K opens the command palette.
+- Icon sidebar with labels (`Sidebar.tsx`), Ctrl+1..9: **Build** (1), **Tests** (2), **History** (3), **Release** (4), **Notes** (5), **Artifacts** (6, label "ARTIFACT"),
+  **Apps** (7), **Trace** (8), **Settings** (9, pinned at the bottom). Pages can be switched during a run. Ctrl+K opens the command palette.
 - One merged top bar: logo cell, WORKSPACE dropdown (disabled while running), JDK badge, palette button, window controls.
 - Build page: tier cards, run controls (mode, selection, modules, skip packaging), Smart build card, live log, "N failed tests · View in Tests" line.
 - Apps page: cards for JIRA and MCP (with enable toggles), WinSCP and Email (coming soon). Details are in docs/DONE.md.
@@ -97,6 +97,7 @@ src/
   lib/reports.ts, reactor.ts, crash.ts   surefire/failsafe parsing and the single test command; Reactor Summary; crash collection
   lib/pom.ts, versions.ts, versionCheck.ts   POM parsing and the version-chain check
   lib/git.ts, gitCommands.ts      read-only git status; the git gate (runGitAction + action registry)
+  lib/trace.ts                    Trace engine (seeds, refs, contained/equivalent/mentioned); UI in components/trace/
   lib/smartBuild.ts               smart build suggestion (diff since last successful build)
   lib/artifacts.ts                ~/.m2 cleanup scan and validated delete
   lib/useBuild.ts                 React hook wiring the runner to the UI
@@ -139,6 +140,9 @@ src-tauri/                        plugin registration, mcp.rs, keyring commands,
 - Release: free-disk-space check (needs a shell permission); evidence zip and surefire XML copy (cut from the spec).
 
 - Release note template mapping (implemented, awaiting try-out, see DONE.md): open ideas are custom delimiters, nested-section rows, a "Open preview in Word" action (needs a shell capability) and per-note-type rows from JIRA fields.
+
+### Trace (v1 done, see DONE.md)
+- v3: recent queries list, branch-vs-branch comparison (Jira ids in A missing from B), MCP `trace_change` tool (read-only).
 
 ### Out of scope
 Git commit/push, deployment/Ansible, database access, code signing (for now).

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AlertCircle, ArrowRight, Blocks, Bot, ChevronRight, Coffee, Copy, FlaskConical, FolderOpen, Hammer, HardDrive, History, Layers, Maximize2, Play, RefreshCw, RotateCcw, Rocket, ScrollText, Search, Settings, Square } from "lucide-react";
+import { AlertCircle, ArrowRight, Blocks, Bot, ChevronRight, Coffee, Copy, FlaskConical, FolderOpen, GitCommitHorizontal, Hammer, HardDrive, History, Layers, Maximize2, Play, RefreshCw, RotateCcw, Rocket, ScrollText, Search, Settings, Square } from "lucide-react";
 import { TitleBar } from "@/components/TitleBar";
 import { TierCard } from "@/components/TierCard";
 import { RunControls } from "@/components/RunControls";
@@ -18,6 +18,7 @@ import { HistoryPage } from "@/components/HistoryPage";
 import { ReleasePage } from "@/components/ReleasePage";
 import { NotesPage } from "@/components/NotesPage";
 import { ArtifactsPage } from "@/components/ArtifactsPage";
+import { TracePage } from "@/components/trace/TracePage";
 import { IntegrationsPage } from "@/components/IntegrationsPage";
 import { McpApprovalDialog } from "@/components/McpApprovalDialog";
 import { VersionDialog } from "@/components/VersionDialog";
@@ -381,8 +382,9 @@ function App() {
     { id: "nav-notes", group: "Navigation", label: "Go to Release notes", icon: ScrollText, shortcut: "Ctrl+5", keywords: ["note", "word", "jira", "changelog"], run: () => setPage("notes") },
     { id: "nav-artifacts", group: "Navigation", label: "Go to Artifacts", icon: HardDrive, shortcut: "Ctrl+6", keywords: ["disk", "cleanup", "snapshot", "m2", "clean"], run: () => setPage("artifacts") },
     { id: "nav-integrations", group: "Navigation", label: "Go to Apps", icon: Blocks, shortcut: "Ctrl+7", keywords: ["integrations", "jira", "winscp", "email", "token"], run: () => setPage("integrations") },
+    { id: "nav-trace", group: "Navigation", label: "Go to Trace", icon: GitCommitHorizontal, shortcut: "Ctrl+8", keywords: ["jira", "commit", "cherry-pick", "branch", "hotfix", "contained"], run: () => setPage("trace") },
     { id: "nav-mcp", group: "Navigation", label: "Go to MCP", icon: Bot, keywords: ["claude", "server", "agent", "integration"], run: () => navigate("integrations", "mcp") },
-    { id: "nav-settings", group: "Navigation", label: "Go to Settings", icon: Settings, shortcut: "Ctrl+8", run: () => setPage("settings") },
+    { id: "nav-settings", group: "Navigation", label: "Go to Settings", icon: Settings, shortcut: "Ctrl+9", run: () => setPage("settings") },
   ];
   if (!running) {
     const allTiers: TierSelection = { kind: "all" };
@@ -634,6 +636,8 @@ function App() {
           />
         ) : page === "artifacts" ? (
           <ArtifactsPage settings={b.settings} busy={b.running || rel.live} onSave={b.updateSettings} />
+        ) : page === "trace" ? (
+          <TracePage settings={b.settings} />
         ) : page === "integrations" ? (
           <IntegrationsPage settings={b.settings} onSave={b.updateSettings} detailRequest={integrationRequest} />
         ) : page === "notes" ? (

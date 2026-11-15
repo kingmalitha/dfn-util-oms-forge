@@ -33,7 +33,7 @@ Moved out of `PLAN.md` on 2026-11-14. This file records what is built. The scope
 
 - [x] VS Code-style icon sidebar (`Sidebar.tsx`) with labels under the icons and an active tile. Pages: **Build** (Ctrl+1), **Tests** (Ctrl+2),
   **History** (Ctrl+3), **Release** (Ctrl+4), **Notes** (Ctrl+5, "Release notes"), **Artifacts** (Ctrl+6, label "ARTIFACT"), **Apps** (Ctrl+7, formerly Integrations),
-  **Settings** (Ctrl+8, pinned at the bottom). Pages can be switched during a run.
+  **Trace** (Ctrl+8, see Trace v1 below), **Settings** (Ctrl+9, pinned at the bottom). Pages can be switched during a run.
 - [x] One merged top bar: logo cell, WORKSPACE profile dropdown (disabled while running), JDK badge, command palette search button, window controls.
   The git check is a command palette entry ("GIT check").
 - [x] Badges: a pulsing dot on Build while a run is active; a red dot on Tests when the latest run has failed tests or a VM crash.
@@ -372,3 +372,13 @@ C3 (offline fallback) and C4 (automatic smart build from `git diff`) were remove
 - [x] Motion: command palette instant; accordion content animates (`animate-accordion-down/up`, 200ms) with chevron `duration-200`; button/dialog/select/tooltip use `cubic-bezier(0.23,1,0.32,1)` (dialog open 200ms / close 100ms, select 150ms, tooltip no close animation); TierCard progress line scales from the left (300ms, 1.6s pulse while running); Stepper tile/connector `transition-colors duration-150`; switch thumb `duration-150 ease-out`; `.animate-spin` keeps spinning (2s) under reduced motion; TestCharts width transition removed.
 
 - UI: removed self-explanatory helper text in Settings (section descriptions, field hints) and Notes/Create release; `SectionHead` desc is now optional.
+
+## Trace v1 (implemented 2026-11-15, awaiting try-out)
+
+- [x] **Trace page** (sidebar Ctrl+8, `components/trace/`, engine `lib/trace.ts`): is a Jira id, commit hash or text in branch Y, in each tier repo of the active workspace (CORE / COUNTRY / CUSTOM chips). Cherry-picks (different hash) count.
+- [x] Per tier: seeds (commits found by `trace-grep`, whole-token match for Jira ids, or `trace-verify` + `trace-show` for a hash), target refs (`trace-refs` filtered by the branch patterns, local and origin as separate columns, "local only" flag), then per seed x ref (4 at a time, cached per run): CONTAINED (`merge-base --is-ancestor`, exit 0), EQUIVALENT (`log --cherry-mark --left-right`, names the copy), MENTIONED (`trace-grep-ref`, merges included, Jira/text only), else NOT FOUND.
+- [x] `merge-base --is-ancestor` exit 1 is the normal "no": the gate returns the exit code and never throws on it; only codes other than 0/1 make a cell an error.
+- [x] Cherry-mark: the symmetric range `<sha>...<ref>` with `--left-right`; the line of `<sha>` itself marked `=` means the patch exists on the branch under another hash (right-side `=` lines alone could match another ancestor of sha). The copy is named by author time, then subject.
+- [x] UI: matrix per tier (cells Contained / Equivalent "as <hash>" / Mentioned / Not found), cell click shows method, matching commit and commands run, last-fetch age per tier from `.git/FETCH_HEAD` mtime ("unknown" when unreadable, warning over 24 h), per-branch summary lines, Copy as Markdown.
+- [x] Settings: `ProfileDefaults.traceBranchPatterns` (default main, master, develop*; seeded SFC: development, hotfix/*, release/*), migration in `normalizeSettings` (the stored SFC workspace gets its seed as an override), Settings > Git > Trace via `<Overridable>`. The page edits the list for the session only.
+- [x] Git registry: `trace-grep`, `trace-verify`, `trace-show`, `trace-refs`, `trace-ancestor`, `trace-cherry`, `trace-grep-ref` (all read, each with a scoped capability; refs must be `refs/heads|remotes/...`, shas 40 hex). Messages use `%x1f/%x1e` separators instead of `|`; the grep seeds read the full message to filter Jira ids exactly; Since always passes (default 1980-01-01) because capability args are positional.

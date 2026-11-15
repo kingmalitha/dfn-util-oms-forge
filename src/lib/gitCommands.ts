@@ -33,6 +33,13 @@ export const GIT_ACTIONS: GitAction[] = [
   { id: "log-recent", label: "Recent commits", args: "log -50 --format=...", kind: "read", description: "The start-commit picker of the release note.", usedBy: "Release note", command: "git-log-recent" },
   { id: "log-rel", label: "Last REL commit", args: "log --grep=^REL --format=... -n 20", kind: "read", description: "Finds the first-release boundary.", usedBy: "Release note", command: "git-log-grep" },
   { id: "diff-names", label: "Changed files since a commit", args: "diff --name-only <sha> HEAD", kind: "read", description: "File names changed between the last successful build's commit and HEAD.", usedBy: "Smart build", command: "git-diff-names" },
+  { id: "trace-grep", label: "Find commits by text", args: "log --all --no-merges -i --fixed-strings --grep=<q> --format=... --since=<date> -n 5000", kind: "read", description: "Commits whose message mentions the query, on any branch.", usedBy: "Trace", command: "git-trace-grep" },
+  { id: "trace-verify", label: "Verify commit", args: "rev-parse --verify --quiet <sha>^{commit}", kind: "read", description: "Checks that a commit hash exists in the repo.", usedBy: "Trace", command: "git-trace-verify" },
+  { id: "trace-show", label: "Show one commit", args: "log -1 --format=... <sha>", kind: "read", description: "Author, date and subject of a commit found by hash.", usedBy: "Trace", command: "git-trace-show" },
+  { id: "trace-refs", label: "List branch refs", args: "for-each-ref --format=%(refname)|%(objectname) refs/heads refs/remotes", kind: "read", description: "Local and cached remote branches.", usedBy: "Trace", command: "git-trace-refs" },
+  { id: "trace-ancestor", label: "Commit in branch", args: "merge-base --is-ancestor <sha> <ref>", kind: "read", description: "Exit 0 = contained, 1 = not contained.", usedBy: "Trace", command: "git-trace-ancestor" },
+  { id: "trace-cherry", label: "Equivalent patch in branch", args: "log --cherry-mark --left-right --no-merges --format=... <sha>...<ref>", kind: "read", description: "Finds a cherry-picked copy (same patch, different hash) on a branch.", usedBy: "Trace", command: "git-trace-cherry" },
+  { id: "trace-grep-ref", label: "Mentions on a branch", args: "log <ref> -i --fixed-strings --grep=<q> --format=... -n 5000", kind: "read", description: "Commits on a branch (merges included) whose message mentions the query.", usedBy: "Trace", command: "git-trace-grep-ref" },
   { id: "checkout", label: "Switch branch", args: "checkout <branch>", kind: "write", description: "Switch a tier to an existing local branch (user-confirmed, refused when tracked changes exist). Never creates a branch.", usedBy: "Create release (branch switch)", command: "git-checkout" },
 ];
 
