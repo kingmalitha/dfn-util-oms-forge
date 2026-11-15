@@ -12,8 +12,9 @@ Read `PLAN.md` first; implemented work is in `docs/DONE.md`. PLAN.md covers scop
 - Keep the tool brokerage-neutral. No tier folder names or paths go in code; they belong in profiles and settings.
   The only exception is the seeded SFC profile in `src/lib/settings.ts`.
 - Do not write to the OMS repos.
-- Git is read only except one write: `checkout <existing local branch>`, user-confirmed, blocked when tracked changes exist, gated in
-  Settings > Git (blocked by default). Never fetch, commit, push or create branches. "behind" is the last fetched state.
+- Git is read only except two writes, both user-confirmed, gated in Settings > Git and blocked by default:
+  `checkout <existing local branch>` (also blocked when tracked changes exist), and `fetch --prune origin` (Trace page; it only updates remote-tracking refs, never branches or files, no credential handling).
+  Never commit, push, pull, merge or create branches. "behind" is the last fetched state.
 - Keep build logic in TypeScript (`src/lib/`). Rust stays minimal (plugin registration). The user does not know Rust.
 - Rust exception: four small secret-store commands (`set_secret`, `has_secret`, `get_secret`, `delete_secret`) in
   `src-tauri/src/lib.rs`, using the `keyring` crate. No maintained Tauri 2 keyring plugin exists, and a secret must not live in JS or settings.
@@ -23,7 +24,7 @@ Read `PLAN.md` first; implemented work is in `docs/DONE.md`. PLAN.md covers scop
   Exception to the secrets rule: the MCP page reads `mcp-token` once to build the copyable registration command (masked on screen).
 - All git goes through the gate `runGitAction` in `src/lib/gitCommands.ts`; never spawn git elsewhere. Add every new git command
   to its registry (it then shows in Settings > Git, where it can be blocked). Write actions are blocked by default;
-  `checkout` has a tightly scoped capability entry (`git-checkout`: `checkout <branch>` only).
+  `checkout` and `fetch` have tightly scoped capability entries (`git-checkout`: `checkout <branch>` only; `git-fetch`: exactly `fetch --prune origin`).
 - Scope shell commands in Tauri capabilities to what is needed: `mvn.cmd`, `java`, read-only `git`, and `taskkill`.
   fs write stays limited to `$APPDATA`. One exception: fs remove also allows `$HOME/.m2/repository/com/dfn/oms/**` for the Artifacts page (disk cleanup).
   Capability globs cannot name the configured cleanup root, so `src/lib/artifacts.ts` validates every delete (a version folder `<artifact>/<version>` strictly inside the cleanup root) and deletes only under ~/.m2/repository/com/dfn/oms, user-confirmed.

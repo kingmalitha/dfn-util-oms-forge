@@ -81,6 +81,7 @@ Core → Country → Custom. It has a modern UI and is brokerage-neutral: tier f
   releases/<label>-<yyyyMMdd-HHmmss>/
     release.json                type, label, steps (with run folders), decisions, git/version snapshot (branch, HEAD), artifact, tickets, note path
     evidence-<id>.pdf / .docx   evidence document(s); logs/<n>-<tier>-<mode>.log copies of the step logs; <label>.docx copy of the release note
+  trace.json                    Trace page memory: per workspace and tier, enabled flag and picked branch names
   notes/<id>/note.json          standalone release note drafts (plus the generated .docx)
   .persisted-scope              folders granted by the dialog (tauri-plugin-persisted-scope)
 ```
@@ -97,7 +98,7 @@ src/
   lib/reports.ts, reactor.ts, crash.ts   surefire/failsafe parsing and the single test command; Reactor Summary; crash collection
   lib/pom.ts, versions.ts, versionCheck.ts   POM parsing and the version-chain check
   lib/git.ts, gitCommands.ts      read-only git status; the git gate (runGitAction + action registry)
-  lib/trace.ts                    Trace engine (seeds, refs, contained/equivalent/mentioned); UI in components/trace/
+  lib/trace.ts, traceStore.ts     Trace engine (seeds, refs, contained/equivalent/mentioned); UI in components/trace/
   lib/smartBuild.ts               smart build suggestion (diff since last successful build)
   lib/artifacts.ts                ~/.m2 cleanup scan and validated delete
   lib/useBuild.ts                 React hook wiring the runner to the UI

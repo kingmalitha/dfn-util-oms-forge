@@ -186,8 +186,6 @@ export interface Profile {
   baseBranch: string;
   tiers: Record<TierKey, TierConfig>;
   release: ReleaseConfig;
-  /** Branch name patterns (`*` glob, short names) the Trace page checks a change against. */
-  traceBranchPatterns: string[];
 }
 
 /** The overridable part of a tier. */
@@ -200,7 +198,6 @@ export interface ProfileDefaults {
   baseBranch: string;
   tiers: Record<TierKey, TierDefaults>;
   release: ReleaseConfig;
-  traceBranchPatterns: string[];
 }
 
 /** Objects merge key by key; arrays and primitives are replaced as a whole. */
@@ -280,7 +277,7 @@ export interface Settings {
   /** Author written into the revision history of a release note. */
   releaseAuthor: string;
   /** Git actions (ids from gitCommands.ts) that may not run. Write actions are blocked by default. */
-  git: { blocked: string[] };
+  git: { blocked: string[]; /** Action ids known when the settings were last saved: a write action not listed here is new and starts blocked. */ seen: string[] };
   /** MCP: HTTP server in the app (localhost `port`), auto-approve for Claude's build requests, and the stdio fallback's path (empty: derived from the dev location). */
   mcp: { enabled: boolean; port: number; autoApprove: boolean; serverPath: string };
   /** IDE for "Open in IDE" (VS Code or IntelliJ, started from PATH). */
@@ -310,8 +307,6 @@ function sfcRelease(r: ReleaseConfig): ReleaseConfig {
 }
 
 const SFC_BASE_BRANCH = "development_sfc";
-const DEFAULT_TRACE_PATTERNS = ["main", "master", "develop*"];
-const SFC_TRACE_PATTERNS = ["development", "hotfix/*", "release/*"];
 const SFC_SKIP_MODULES: Record<TierKey, string[]> = {
   core: ["OMSPkg", "PostIntegration"],
   country: ["CountryPackage"],
@@ -327,7 +322,6 @@ export function defaultProfileDefaults(jdkId = DEFAULT_JDK.id): ProfileDefaults 
     baseBranch: "",
     tiers: { core: tier(), country: tier(), custom: tier() },
     release: defaultRelease(),
-    traceBranchPatterns: [...DEFAULT_TRACE_PATTERNS],
   };
 }
 
@@ -344,7 +338,6 @@ export const SFC_PROFILE: ProfileRecord = {
   },
   overrides: {
     baseBranch: SFC_BASE_BRANCH,
-    traceBranchPatterns: SFC_TRACE_PATTERNS,
     tiers: {
       core: { skipModules: SFC_SKIP_MODULES.core },
       country: { extraArgs: "-DforkCount=0", skipModules: SFC_SKIP_MODULES.country },
@@ -388,7 +381,7 @@ export const DEFAULT_SETTINGS: Settings = {
   // A site, not a path; seeded for the SFC setup. Other users overwrite it in Settings.
   jira: { baseUrl: "https://directfn-jira.atlassian.net", email: "" },
   releaseAuthor: "",
-  git: { blocked: DEFAULT_GIT_BLOCKED },
+  git: { blocked: DEFAULT_GIT_BLOCKED, seen: GIT_ACTION_IDS },
   mcp: { enabled: false, port: 47821, autoApprove: false, serverPath: "" },
   integrations: { enabled: {} },
   // Replaced by detection (VS Code on PATH) the first time settings load without an ide value.
@@ -534,10 +527,6 @@ export function normalizeProfile(p: StoredProfile): Profile {
       custom: normalizeTier(p.tiers?.custom, root, seed("custom")),
     },
     release: normalizeRelease(p.release, p.id),
-    // Migration: missing patterns get the generic default (the seeded SFC profile gets its own).
-    traceBranchPatterns: Array.isArray(p.traceBranchPatterns)
-      ? p.traceBranchPatterns.filter((x): x is string => typeof x === "string" && x.trim() !== "").map((x) => x.trim())
-      : [...(p.id === SFC_PROFILE.id ? SFC_TRACE_PATTERNS : DEFAULT_TRACE_PATTERNS)],
   };
 }
 
@@ -591,7 +580,6 @@ function extractDefaults(p: Profile): ProfileDefaults {
     baseBranch: p.baseBranch,
     tiers: { core: tier("core"), country: tier("country"), custom: tier("custom") },
     release: p.release,
-    traceBranchPatterns: p.traceBranchPatterns,
   };
 }
 
@@ -609,6 +597,15 @@ function normalizeRecord(raw: unknown, defaults: ProfileDefaults): ProfileRecord
   };
 }
 
+/** Stored blocked ids without unknown ids; a write action newer than the stored `seen` list (legacy: fetch) starts blocked. */
+function normalizeGitBlocked(g: { blocked?: unknown; seen?: unknown } | undefined): string[] {
+  if (!Array.isArray(g?.blocked)) return [...DEFAULT_GIT_BLOCKED];
+  const blocked = (g.blocked as unknown[]).filter((id): id is string => typeof id === "string" && GIT_ACTION_IDS.includes(id));
+  const seen = Array.isArray(g?.seen) ? (g.seen as unknown[]) : GIT_ACTION_IDS.filter((id) => id !== "fetch");
+  for (const id of DEFAULT_GIT_BLOCKED) if (!seen.includes(id) && !blocked.includes(id)) blocked.push(id);
+  return blocked;
+}
+
 /** Fill gaps in stored data and migrate the old global `javaHome` into a JDK entry. */
 export function normalizeSettings(raw: StoredSettings | undefined): Settings {
   const d = cloneDefaults();
@@ -624,12 +621,7 @@ export function normalizeSettings(raw: StoredSettings | undefined): Settings {
   if (isPlain(raw.defaults)) {
     defaults = extractDefaults(normalizeProfile({ ...(raw.defaults as StoredProfile), id: "_" }));
     profiles = (stored ?? d.profiles).map((p) => normalizeRecord(p, defaults));
-    // Migration: stored before the Trace page, the seeded SFC workspace gets its branch patterns as an override.
-    if (raw.defaults.traceBranchPatterns === undefined) {
-      for (const p of profiles) {
-        if (p.id === SFC_PROFILE.id && p.overrides.traceBranchPatterns === undefined) p.overrides.traceBranchPatterns = [...SFC_TRACE_PATTERNS];
-      }
-    }
+    // Migration: the removed Trace `traceBranchPatterns` field is dropped from the defaults and the overrides by the re-derivation above.
   } else if (stored) {
     // Migration: profiles held every field. The active (else first) profile becomes the shared defaults;
     // each profile keeps only the fields that differ from them as overrides.
@@ -684,9 +676,8 @@ export function normalizeSettings(raw: StoredSettings | undefined): Settings {
     jira: { baseUrl: raw.jira?.baseUrl ?? d.jira.baseUrl, email: raw.jira?.email ?? d.jira.email },
     releaseAuthor: raw.releaseAuthor ?? d.releaseAuthor,
     // Migration: settings stored before the git gate block the write actions; unknown ids are dropped.
-    git: {
-      blocked: Array.isArray(raw.git?.blocked) ? raw.git.blocked.filter((id) => GIT_ACTION_IDS.includes(id)) : [...DEFAULT_GIT_BLOCKED],
-    },
+    // Write actions added since then (for example fetch) start blocked.
+    git: { blocked: normalizeGitBlocked(raw.git), seen: [...GIT_ACTION_IDS] },
     // Migration: settings stored before the MCP page have no server path (derived at runtime); before the HTTP server, no enabled/port/autoApprove.
     mcp: {
       enabled: typeof raw.mcp?.enabled === "boolean" ? raw.mcp.enabled : d.mcp.enabled,
@@ -753,7 +744,6 @@ export function resolveRecord(defaults: ProfileDefaults, rec: ProfileRecord): Pr
     baseBranch: m.baseBranch,
     tiers: { core: tier("core"), country: tier("country"), custom: tier("custom") },
     release: m.release,
-    traceBranchPatterns: m.traceBranchPatterns,
   };
 }
 
