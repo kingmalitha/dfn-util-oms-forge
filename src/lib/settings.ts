@@ -193,6 +193,9 @@ export interface JiraConfig {
   email: string;
 }
 
+export type NotifyStyle = "themed" | "windows" | "off";
+export const NOTIFY_STYLES: NotifyStyle[] = ["themed", "windows", "off"];
+
 export interface Settings {
   /** Shared defaults of every workspace; a workspace overrides single fields in `profiles[].overrides`. */
   defaults: ProfileDefaults;
@@ -216,6 +219,8 @@ export interface Settings {
   m2CleanupPath: string;
   /** Desktop notification when a run finishes while the window is not focused. */
   notifyOnFinish: boolean;
+  /** How notifications look: the in-app themed popup, the Windows toast, or none at all. */
+  notifications: { style: NotifyStyle };
   /** Run folders kept in history; older ones are pruned at startup. */
   keepRuns: number;
   /** Value of the MAVEN_OPTS env var for builds; empty means not set. */
@@ -322,6 +327,7 @@ export const DEFAULT_SETTINGS: Settings = {
   // Seeded for the SFC setup (the OMS group); other brokerages overwrite it.
   m2CleanupPath: "com/dfn/oms",
   notifyOnFinish: true,
+  notifications: { style: "themed" },
   keepRuns: 50,
   mavenOpts: "",
   ramGb: 0,
@@ -567,6 +573,10 @@ export function normalizeSettings(raw: StoredSettings | undefined): Settings {
     // Migration: settings stored before the Artifacts rework get the seeded cleanup group path.
     m2CleanupPath: typeof raw.m2CleanupPath === "string" ? raw.m2CleanupPath : d.m2CleanupPath,
     notifyOnFinish: raw.notifyOnFinish ?? d.notifyOnFinish,
+    // Migration: settings stored before the themed popup get the themed style.
+    notifications: {
+      style: NOTIFY_STYLES.includes(raw.notifications?.style as NotifyStyle) ? (raw.notifications!.style as NotifyStyle) : d.notifications.style,
+    },
     keepRuns: Number.isInteger(raw.keepRuns) && (raw.keepRuns as number) >= 1 ? (raw.keepRuns as number) : d.keepRuns,
     mavenOpts: raw.mavenOpts ?? d.mavenOpts,
     ramGb: typeof raw.ramGb === "number" && raw.ramGb > 0 ? raw.ramGb : d.ramGb,

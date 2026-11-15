@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "notify",
+  "description": "Capability for the notification popup window",
+  "windows": [
+    "notify"
+  ],
+  "permissions": [
+    "core:event:default",
+    "core:webview:allow-get-all-webviews",
+    "core:window:allow-close",
+    "core:window:allow-show",
+    "core:window:allow-unminimize",
+    "core:window:allow-set-focus"
+  ]
+}

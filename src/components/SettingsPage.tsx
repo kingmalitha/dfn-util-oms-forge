@@ -150,6 +150,7 @@ export function SettingsPage({ settings, onSave, tabRequest }: Props) {
         m2Repo: draft.m2Repo,
         m2CleanupPath: draft.m2CleanupPath,
         notifyOnFinish: draft.notifyOnFinish,
+        notifications: draft.notifications,
         keepRuns: draft.keepRuns,
         mavenOpts: draft.mavenOpts,
         ramGb: draft.ramGb,

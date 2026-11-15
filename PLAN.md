@@ -113,6 +113,10 @@ Ordered by value for daily use and by dependency. Each phase is a separate task.
 - Send it only when the window is not focused. A setting `notifyOnFinish` (default on) turns it off.
 - Uses `@tauri-apps/plugin-notification` (already registered, `notification:default`). Request permission on first use.
 - New code: `src/lib/notify.ts`, plus one call in `useBuild` when the run ends.
+- Themed popup: setting `notifications.style` (`themed` default, `windows` = the plugin toast, `off`). `themed` opens a small
+  borderless always-on-top window (label `notify`, `index.html?view=notify`, `NotifyView`, `src/lib/notifyWindow.ts`) at the
+  bottom right of the main window's monitor; auto-closes after 8 s (paused on hover); click focuses the main window.
+  `notify({ body, kind })`: kind sets the accent bar. Capability `notify.json` covers the popup window.
 
 **A2. Run history**
 - New `src/lib/history.ts`. `listRuns()` reads `runs/*/run.json`, newest first, with a cap of about 200.

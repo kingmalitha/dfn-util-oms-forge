@@ -1,9 +1,10 @@
 import { CheckCircle2, Plus, Trash2, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { buildMavenArgs, formatCommand } from "@/lib/maven";
-import { newJdk } from "@/lib/settings";
+import { newJdk, type NotifyStyle } from "@/lib/settings";
 import { Field, PathInput, SectionHead, type SettingsGroupDef } from "./shared";
 
 export const jdksGroup: SettingsGroupDef = {
@@ -227,11 +228,23 @@ export const generalGroup: SettingsGroupDef = {
       render: ({ draft, edit }) => (
         <>
           <SectionHead title="Notifications" desc="Desktop notifications for finished runs." />
-          <div className="bg-card border p-5">
+          <div className="bg-card space-y-4 border p-5">
             <label className="field-label flex items-center gap-2">
               <Switch checked={draft.notifyOnFinish} onCheckedChange={(v) => edit((d) => void (d.notifyOnFinish = v))} />
               <span>Notify when a run finishes (only while the window is not focused)</span>
             </label>
+            <Field label="Style" hint="Themed is a small OMS Forge popup at the bottom right. Windows uses the system toast. Off shows nothing." className="max-w-64">
+              <Select value={draft.notifications.style} onValueChange={(v) => edit((d) => void (d.notifications.style = v as NotifyStyle))}>
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="themed">Themed popup</SelectItem>
+                  <SelectItem value="windows">Windows toast</SelectItem>
+                  <SelectItem value="off">Off</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
           </div>
         </>
       ),

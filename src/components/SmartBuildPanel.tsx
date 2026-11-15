@@ -73,7 +73,6 @@ export function SmartBuildPanel({ profile, running, onApply }: Props) {
         <h2 className="panel-title flex items-center gap-2">
           <Sparkles className="size-3.5" /> Smart build
         </h2>
-        <span className="text-muted-foreground text-xs">A suggestion only: nothing starts until you press Run build.</span>
         <Button size="sm" variant="outline" className="ml-auto" disabled={loading || running} onClick={() => void refresh()}>
           <RefreshCw className={cn(loading && "animate-spin")} /> Refresh
         </Button>

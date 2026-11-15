@@ -184,6 +184,26 @@
     opacity: 0;
   }
 }
+
+/* Notification popup: slide and fade in; no motion for reduced motion. */
+@keyframes notify-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+.notify-in {
+  animation: notify-in 180ms ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .notify-in {
+    animation: none;
+  }
+}
 /*
  ---break---
  */
