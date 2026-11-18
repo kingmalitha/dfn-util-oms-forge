@@ -284,11 +284,11 @@ export function CreateRelease({ settings, rel, running, store, tierKeys, tierLab
     setReached((r) => Math.max(r, n));
   };
 
-  const start = () => {
+  const start = (force = false) => {
     setConfirm(null);
     setStartedAt(Date.now());
     setStep(2);
-    void rel.start(plan, lastLabel, warnings);
+    void rel.start(plan, lastLabel, warnings, force);
   };
 
   /** Next on CHECKS: errors only explain; warnings ask; clean checks start the release. */
@@ -298,6 +298,7 @@ export function CreateRelease({ settings, rel, running, store, tierKeys, tierLab
     else if (warnings.length > 0) setConfirm("warn");
     else start();
   };
+  const canForce = confirm === "blocked" && !!preflight?.overridable;
 
   /** A step can be opened when reached, never while the pipeline runs, and not back into BRANCHES/CHECKS once the release started. */
   const canGo = (i: number): boolean => !live && i <= reached && !(started && i < 2);
@@ -691,7 +692,9 @@ export function CreateRelease({ settings, rel, running, store, tierKeys, tierLab
             <DialogTitle>{confirm === "blocked" ? "Checks failed" : "Proceed with warnings?"}</DialogTitle>
             <DialogDescription>
               {confirm === "blocked"
-                ? "These problems must be fixed before the release can start. Fix them in git, then press Re-check."
+                ? canForce
+                  ? "These git checks failed. Fix them in git and press Re-check, or release anyway from the current working tree (for example a dev test of a version bump before the REL change is pushed). The release record lists what was overridden."
+                  : "These problems must be fixed before the release can start. Fix them in git, then press Re-check."
                 : "These checks have warnings. You can proceed anyway."}
             </DialogDescription>
           </DialogHeader>
@@ -706,7 +709,12 @@ export function CreateRelease({ settings, rel, running, store, tierKeys, tierLab
             <Button variant="outline" onClick={() => setConfirm(null)}>
               {confirm === "blocked" ? "Close" : "Cancel"}
             </Button>
-            {confirm === "warn" && <Button onClick={start}>Proceed anyway</Button>}
+            {confirm === "warn" && <Button onClick={() => start()}>Proceed anyway</Button>}
+            {canForce && (
+              <Button variant="destructive" onClick={() => start(true)}>
+                Release anyway
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

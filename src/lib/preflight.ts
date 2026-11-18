@@ -18,6 +18,9 @@ export interface ReleasePlan {
   branches: Record<TierKey, string>;
 }
 
+/** Git-state checks that only warn on resume or with "Release anyway". */
+const OVERRIDABLE = new Set(["dirty", "upstream", "ahead", "behind"]);
+
 export interface PreflightItem {
   id: string;
   level: "ok" | "error" | "warning";
@@ -29,6 +32,8 @@ export interface Preflight {
   items: PreflightItem[];
   /** Any error: the release cannot start. */
   blocking: boolean;
+  /** Every error is a git-state check (uncommitted, unpushed, no upstream, behind) that "Release anyway" may demote to a warning. */
+  overridable: boolean;
   /** Titles of the warnings (the user confirms these). */
   warnings: string[];
   /** CUSTOM's resolved own version ("" when unknown). */
@@ -76,7 +81,7 @@ async function probeWritable(dest: string): Promise<string | null> {
 }
 
 /** Run every release check for the active profile. `busy` is true while another run is in progress. */
-export async function runPreflight(settings: Settings, busy: boolean, plan: ReleasePlan, opts: { resume?: boolean } = {}): Promise<Preflight> {
+export async function runPreflight(settings: Settings, busy: boolean, plan: ReleasePlan, opts: { resume?: boolean; force?: boolean } = {}): Promise<Preflight> {
   const profile = getActiveProfile(settings);
   const cfg = profile.release;
   const items: PreflightItem[] = [];
@@ -196,11 +201,12 @@ export async function runPreflight(settings: Settings, busy: boolean, plan: Rele
         if (up.behind > 0) behind.push(`${role}: ${up.behind} commit${up.behind === 1 ? "" : "s"} behind ${up.upstream} (pull first)`);
       }
     }
-    // A resume follows a fix, so uncommitted, unpushed or behind states only warn there; the branch still blocks.
+    // A resume follows a fix, and "Release anyway" (force) is the user accepting them, so uncommitted, unpushed
+    // or behind states only warn there; the branch still blocks.
     const rule = (id: string, bad: string[], ok: string, title: string, hint?: string, blocksResume = true) => {
       if (bad.length === 0) return add(id, "ok", ok);
       const detail = [...bad, ...(hint ? [hint] : [])].join("\n");
-      if (opts.resume && !blocksResume) warn(id, title, detail);
+      if ((opts.resume || opts.force) && !blocksResume) warn(id, title, detail);
       else add(id, "error", title, detail);
     };
     rule(
@@ -225,5 +231,7 @@ export async function runPreflight(settings: Settings, busy: boolean, plan: Rele
   };
   const noteEnv = { core: env("core", cfg.note.coreLabelTemplate), country: env("country", cfg.note.countryLabelTemplate) };
 
-  return { items, blocking: items.some((i) => i.level === "error"), warnings, version, destDir, snapshot, noteEnv };
+  const errors = items.filter((i) => i.level === "error");
+  const overridable = errors.length > 0 && errors.every((i) => OVERRIDABLE.has(i.id));
+  return { items, blocking: errors.length > 0, overridable, warnings, version, destDir, snapshot, noteEnv };
 }

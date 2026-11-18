@@ -94,7 +94,7 @@ export function ResultPanel({ result, options, busy, onCherry }: Props) {
                 if (!x) {
                   return (
                     <Hint key={k} label="Not searched — enable the tier and trace again" wrap>
-                      <button type="button" disabled aria-label={`${tierRole(k)} (not searched)`} className="-ml-px flex h-7 items-center gap-2 border border-border px-3 text-[11px] font-semibold tracking-wider uppercase opacity-40 first:ml-0">
+                      <button type="button" disabled aria-label={`${tierRole(k)} (not searched)`} className="-ml-px flex h-7 items-center gap-2 border border-border px-3 text-meta font-semibold tracking-wider uppercase opacity-40 first:ml-0">
                         {tierRole(k)}
                       </button>
                     </Hint>
@@ -109,12 +109,12 @@ export function ResultPanel({ result, options, busy, onCherry }: Props) {
                       aria-pressed={on}
                       onClick={() => setTab(k)}
                       className={cn(
-                        "focus-visible:ring-ring/50 -ml-px flex h-7 items-center gap-2 border px-3 text-[11px] font-semibold tracking-wider uppercase outline-none first:ml-0 focus-visible:ring-2",
+                        "focus-ring -ml-px flex h-7 items-center gap-2 border px-3 text-meta font-semibold tracking-wider uppercase first:ml-0",
                         on ? "border-foreground text-foreground relative z-10" : "border-border text-muted-foreground hover:text-foreground",
                       )}
                     >
                       {x.role}
-                      <span className="font-mono text-[10px]">{x.seeds.length}</span>
+                      <span className="font-mono text-2xs">{x.seeds.length}</span>
                       {HEALTH_DOT[h] && <span className={cn("size-1.5 rounded-full", HEALTH_DOT[h])} role="img" aria-label={h === "ok" ? "All contained" : h === "missing" ? "Some missing" : "Error"} />}
                     </button>
                   </Hint>
@@ -132,7 +132,7 @@ export function ResultPanel({ result, options, busy, onCherry }: Props) {
                   </PopoverPrimitive.Trigger>
                 </Hint>
                 <PopoverPrimitive.Portal>
-                  <PopoverPrimitive.Content align="end" sideOffset={4} className="bg-popover text-popover-foreground z-50 flex w-72 flex-col border p-1 shadow-none outline-none">
+                  <PopoverPrimitive.Content align="end" sideOffset={4} className="bg-popover text-popover-foreground z-50 flex w-72 popover-motion flex-col border p-1 shadow-none outline-none">
                     <PopoverPrimitive.Close asChild>
                       <Button variant="ghost" size="sm" className="justify-start" disabled={busy} onClick={() => onCherry(t)}>
                         Check cherry-picks (recent branches)
@@ -218,16 +218,16 @@ function CommitList({ seeds, manual, counted, auto, onToggle }: { seeds: TraceSe
           return (
             <li key={s.id} className={cn("grid grid-cols-[1.25rem_1.75rem_auto_minmax(0,1fr)_auto_auto] items-center gap-3 px-5 py-1 text-xs", !on && "opacity-50")}>
               <input type="checkbox" className="accent-foreground size-3.5" checked={on} aria-label={`Count commit ${i + 1} in status`} onChange={(e) => onToggle(s, e.target.checked)} />
-              <span className="bg-surface-input flex h-5 min-w-5 items-center justify-center border px-1 font-mono text-[10px] tabular-nums">{i + 1}</span>
+              <span className="bg-surface-input flex h-5 min-w-5 items-center justify-center border px-1 font-mono text-2xs tabular-nums">{i + 1}</span>
               <span className="font-mono whitespace-nowrap">
                 {s.short}
-                <CopyButton text={s.hash} label="Copy full hash" className="ml-1 size-5 align-middle" />
+                <CopyButton text={s.hash} label="Copy full hash" className="ml-1 size-6 align-middle" />
               </span>
               <Hint label={s.subject}>
                 <span className="min-w-0 truncate">{s.subject}</span>
               </Hint>
               <span className="text-muted-foreground whitespace-nowrap tabular-nums">{shortDate(s.date)}</span>
-              <span className="text-muted-foreground w-36 text-[10px] tracking-wider whitespace-nowrap uppercase">{on ? "" : prefix && manual[s.id] === undefined ? `auto-excluded (${prefix})` : "excluded"}</span>
+              <span className="text-muted-foreground w-36 text-2xs tracking-wider whitespace-nowrap uppercase">{on ? "" : prefix && manual[s.id] === undefined ? `auto-excluded (${prefix})` : "excluded"}</span>
             </li>
           );
         })}
@@ -315,7 +315,7 @@ function BranchRow({ e, t, included, prefix, open, onToggle }: { e: BranchEntry;
           })}
         </div>
         <span className={cn("font-semibold whitespace-nowrap", statusTone)}>{status}</span>
-        <span className="flex items-center gap-1 font-mono text-[10px] font-semibold">
+        <span className="flex items-center gap-1 font-mono text-2xs font-semibold">
           {e.local && (
             <Hint label={localDiffers ? "Local branch differs from origin (other verdicts for a counted commit; shown when expanded)" : "Local branch exists"}>
               <span className={localDiffers ? "text-warning" : "text-muted-foreground"}>L</span>

@@ -16,5 +16,8 @@
       "Bash(python:*)",
       "Bash(python3:*)"
     ]
+  },
+  "enabledPlugins": {
+    "impeccable@impeccable": true
   }
 }

@@ -60,6 +60,10 @@ Read `PLAN.md` first; implemented work is in `docs/DONE.md`. PLAN.md covers scop
   - shell: one merged top bar (logo cell, workspace controls, window controls), icon sidebar with an active tile, hairline borders
   - reuse `components/status.tsx`, `PathText`, and `components/ui/*`
   - Tooltips: only the themed `Hint` (shadcn Tooltip); never native `title=`.
+  - UI copy (descriptions, hints, empty states): one short, plain sentence, written for the user, not the implementer.
+    Say what the user gets ("See what each branch has that the other doesn't"), not how it works (no "refs", "per tier repo", git terms).
+    Add at most one caveat, and only if it changes how the user reads the result (e.g. "Origin branches are as of the last fetch").
+    Put details in a `Hint`, or leave them out. Update the text when the feature changes.
 - The user usually has `pnpm tauri dev` running. Don't start or kill it. Verify with `pnpm build`, and also run
   `cargo check` when Rust, capabilities or icons change.
 - App icons are generated from `src-tauri/icons/source.svg` (`pnpm tauri icon src-tauri/icons/source.svg`).
@@ -71,6 +75,16 @@ The user prefers delegating: a Haiku agent for read-only scouting, and a Sonnet 
 The project agents are `.claude/agents/scout.md` (Haiku, read-only) and `.claude/agents/executor.md` (Sonnet, writes code).
 The main session coordinates the agents, checks their reports, and relays the results.
 When work is finished, record it in `docs/DONE.md` and keep only unfinished items in `PLAN.md`.
+
+### New release
+
+When the user asks to prepare a release, do these in order and report each result:
+
+1. **Audit changed UI.** Run `/code-review` and `/impeccable audit` on the pages changed since the last `v*` tag. Fix P0/P1 findings (with the user's go-ahead) before continuing; list the rest.
+2. **Build checks.** `pnpm build` and `cargo check` (in `src-tauri`) must pass. Ask the user to smoke-test the `pnpm tauri build` installers (NSIS and MSI); don't run it unasked.
+3. **Version bump.** `pnpm release:bump <x.y.z>` sets package.json, tauri.conf.json and Cargo.toml. Propose the version (semver from the changes) and let the user confirm it.
+4. **Release notes.** Draft them from the `docs/DONE.md` entries added since the last tag (`git log <last-tag>..HEAD -- docs/DONE.md`), grouped as Features / Fixes, in plain user language (see the UI copy rule).
+5. **Hand over.** Print the suggested commit message and the tag commands (`git tag v<x.y.z>` and `git push origin v<x.y.z>`). The user commits, tags and pushes; the GitHub workflow builds the draft release.
 
 ## Commands
 

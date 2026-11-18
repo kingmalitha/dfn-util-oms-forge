@@ -34,7 +34,17 @@ export function failuresByTier(tiers: Partial<Record<TierKey, TierResult>>, tier
 
 /** Args of the first mode that selects an integration-test profile (used for failsafe tests), or "". */
 export function itModeArgs(modes: { args: string }[]): string {
-  return modes.find((m) => /-P\S*(integration|\bit\b)/i.test(m.args))?.args ?? "";
+  return itMode(modes)?.args ?? "";
+}
+
+/** The integration-test mode (first mode with an IT profile). */
+export function itMode<T extends { args: string }>(modes: T[]): T | undefined {
+  return modes.find((m) => /-P\S*(integration|\bit\b)/i.test(m.args));
+}
+
+/** Whether IT runs get the tier's extra args (the IT mode's "Apply tier extra args"; on when there is no IT mode). */
+export function itTierArgs(modes: { args: string; tierArgs?: boolean }[]): boolean {
+  return itMode(modes)?.tierArgs !== false;
 }
 
 export interface RerunOptions {
@@ -49,6 +59,8 @@ export interface RerunOptions {
   itArgs: string;
   /** The tier's saved extra args. */
   extraArgs: string;
+  /** False when the IT mode does not apply tier extra args: then a rerun with failsafe tests leaves them out. */
+  itTierArgs?: boolean;
 }
 
 /** Arguments that would skip the tests being re-run. */
@@ -92,7 +104,7 @@ export function rerunTierArgs(tests: FailedTest[], o: RerunOptions): string[] {
     modules.join(","),
     ...(o.alsoMake ? ["-am"] : []),
     it.length > 0 ? "verify" : "test",
-    ...splitArgs(o.extraArgs),
+    ...(it.length > 0 && o.itTierArgs === false ? [] : splitArgs(o.extraArgs)),
     ...(unit.length > 0 ? [`-Dtest=${selectors(unit)}`] : []),
     ...(it.length > 0 ? [`-Dit.test=${selectors(it)}`] : []),
     "-Dsurefire.failIfNoSpecifiedTests=false",

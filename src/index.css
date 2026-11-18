@@ -31,24 +31,24 @@
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
-  --brand: oklch(0.74 0.07 250);
-  --brand-strong: oklch(0.74 0.07 250);
-  --success: oklch(0.74 0.09 155);
-  --danger: oklch(0.68 0.12 25);
-  --warning: oklch(0.8 0.1 82);
-  --log-bg: #0a0a0a;
-  --surface-hover: #141414;
-  --surface-active: #1a1a1a;
-  --surface-line: #2a2a2a;
+  --brand: oklch(0.52 0.12 250);
+  --brand-strong: oklch(0.52 0.12 250);
+  --success: oklch(0.52 0.12 155);
+  --danger: oklch(0.55 0.18 25);
+  --warning: oklch(0.6 0.13 70);
+  --log-bg: #f5f5f5;
+  --surface-hover: #ededed;
+  --surface-active: #e5e5e5;
+  --surface-line: #d4d4d4;
   --nav-idle: #737373;
-  --nav-active: #e5e5e5;
-  --surface-input: #111111;
-  --hairline: #1f1f1f;
-  --chart-grid: #262626;
-  --chart-line: #e5e5e5;
-  --chart-tier-1: #a3a3a3;
-  --chart-tier-2: #6b6b6b;
-  --chart-tier-3: #424242;
+  --nav-active: #171717;
+  --surface-input: #ffffff;
+  --hairline: #e5e5e5;
+  --chart-grid: #e5e5e5;
+  --chart-line: #262626;
+  --chart-tier-1: #525252;
+  --chart-tier-2: #8a8a8a;
+  --chart-tier-3: #bdbdbd;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -130,7 +130,7 @@
     @apply border-border outline-ring/50;
   }
   html {
-    color-scheme: dark;
+    color-scheme: light;
     @apply font-sans;
   }
   body {
@@ -138,20 +138,20 @@
     font-feature-settings: "cv11", "ss01";
   }
   ::selection {
-    background: oklch(1 0 0 / 22%);
+    background: color-mix(in oklab, var(--foreground) 22%, transparent);
   }
   ::-webkit-scrollbar {
     width: 10px;
     height: 10px;
   }
   ::-webkit-scrollbar-thumb {
-    background: oklch(1 0 0 / 14%);
+    background: color-mix(in oklab, var(--foreground) 14%, transparent);
     border-radius: 0;
     border: 2px solid transparent;
     background-clip: content-box;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: oklch(1 0 0 / 26%);
+    background: color-mix(in oklab, var(--foreground) 26%, transparent);
     background-clip: content-box;
     border: 2px solid transparent;
   }
@@ -167,7 +167,7 @@
   }
 }
 .shimmer {
-  background: linear-gradient(90deg, currentColor 40%, oklch(1 0 0 / 90%) 50%, currentColor 60%) 200% 0 / 200% 100% no-repeat;
+  background: linear-gradient(90deg, currentColor 40%, var(--foreground) 50%, currentColor 60%) 200% 0 / 200% 100% no-repeat;
   background-clip: text;
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -232,6 +232,25 @@
  */
 /* Reference look: #0a0a0a page, #171717 panels, #1c1c1c inset blocks, #e5e5e5 primary. */
 .dark {
+  color-scheme: dark;
+  --brand: oklch(0.74 0.07 250);
+  --brand-strong: oklch(0.74 0.07 250);
+  --success: oklch(0.74 0.09 155);
+  --danger: oklch(0.68 0.12 25);
+  --warning: oklch(0.8 0.1 82);
+  --log-bg: #0a0a0a;
+  --surface-hover: #141414;
+  --surface-active: #1a1a1a;
+  --surface-line: #2a2a2a;
+  --nav-idle: #737373;
+  --nav-active: #e5e5e5;
+  --surface-input: #111111;
+  --hairline: #1f1f1f;
+  --chart-grid: #262626;
+  --chart-line: #e5e5e5;
+  --chart-tier-1: #a3a3a3;
+  --chart-tier-2: #6b6b6b;
+  --chart-tier-3: #424242;
   --background: #0a0a0a;
   --foreground: #fafafa;
   --card: #0f0f0f;
@@ -298,5 +317,54 @@
   .animate-spin {
     animation-duration: 2s !important;
     animation-iteration-count: infinite !important;
+  }
+}
+
+/* Trace type steps: 10px labels and 11px meta text. */
+@utility text-2xs {
+  font-size: 0.625rem;
+}
+@utility text-meta {
+  font-size: 0.6875rem;
+}
+/* Keyboard focus ring for hand-written buttons and options (inset, so scroll containers do not clip it). */
+@utility focus-ring {
+  outline: none;
+  &:focus-visible {
+    outline: 2px solid color-mix(in oklab, var(--ring) 70%, transparent);
+    outline-offset: -2px;
+  }
+}
+/* Popover enter/exit: opacity plus a small scale from the trigger side. */
+@keyframes popover-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes popover-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@utility popover-motion {
+  transform-origin: var(--radix-popover-content-transform-origin);
+  &[data-state="open"] {
+    animation: popover-in 150ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  &[data-state="closed"] {
+    animation: popover-out 100ms cubic-bezier(0.23, 1, 0.32, 1) forwards;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    animation: none !important;
   }
 }

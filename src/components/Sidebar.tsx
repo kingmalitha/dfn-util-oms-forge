@@ -2,20 +2,21 @@ import { useEffect } from "react";
 import { Blocks, FlaskConical, GitCommitHorizontal, Hammer, HardDrive, History, Rocket, ScrollText, Settings, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { navTile } from "@/components/navTile";
+import { Hint } from "@/components/Hint";
 
 export type Page = "build" | "tests" | "history" | "release" | "notes" | "integrations" | "artifacts" | "trace" | "settings";
 
-const TOP: { page: Page; label: string; short: string; icon: LucideIcon; key: string }[] = [
-  { page: "build", label: "Build", short: "Build", icon: Hammer, key: "1" },
-  { page: "tests", label: "Tests", short: "Tests", icon: FlaskConical, key: "2" },
-  { page: "history", label: "History", short: "History", icon: History, key: "3" },
-  { page: "release", label: "Release", short: "Release", icon: Rocket, key: "4" },
-  { page: "notes", label: "Release notes", short: "Notes", icon: ScrollText, key: "5" },
-  { page: "artifacts", label: "Artifacts", short: "Artifact", icon: HardDrive, key: "6" },
-  { page: "integrations", label: "Apps", short: "Apps", icon: Blocks, key: "7" },
-  { page: "trace", label: "Trace", short: "Trace", icon: GitCommitHorizontal, key: "8" },
+const TOP: { page: Page; label: string; icon: LucideIcon; key: string }[] = [
+  { page: "build", label: "Build", icon: Hammer, key: "1" },
+  { page: "tests", label: "Tests", icon: FlaskConical, key: "2" },
+  { page: "history", label: "History", icon: History, key: "3" },
+  { page: "release", label: "Release", icon: Rocket, key: "4" },
+  { page: "notes", label: "Release notes", icon: ScrollText, key: "5" },
+  { page: "artifacts", label: "Artifacts", icon: HardDrive, key: "6" },
+  { page: "integrations", label: "Apps", icon: Blocks, key: "7" },
+  { page: "trace", label: "Trace", icon: GitCommitHorizontal, key: "8" },
 ];
-const SETTINGS = { page: "settings" as Page, label: "Settings", short: "Settings", icon: Settings, key: "9" };
+const SETTINGS = { page: "settings" as Page, label: "Settings", icon: Settings, key: "9" };
 const ALL = [...TOP, SETTINGS];
 
 interface Props {
@@ -49,19 +50,19 @@ export function Sidebar({ page, onPage, running, testFailures, releasing }: Prop
     const active = page === x.page;
     const Icon = x.icon;
     return (
-          <button key={x.page}
+        <Hint key={x.page} label={x.label} kbd={`Ctrl+${x.key}`} side="right">
+          <button
             type="button"
             aria-label={x.label}
             aria-current={active ? "page" : undefined}
             onClick={() => onPage(x.page)}
             className={cn(
-              "focus-visible:ring-ring/50 relative flex h-[58px] w-[66px] flex-col items-center justify-center gap-1 border outline-none transition-colors focus-visible:ring-2 [&_svg]:size-6",
+              "focus-visible:ring-ring/50 relative flex size-12 items-center justify-center border outline-none transition-colors focus-visible:ring-2 [&_svg]:size-5",
               navTile(active),
             )}
           >
             {active && <span className="bg-foreground absolute inset-y-0 -left-px w-0.5" aria-hidden />}
             <Icon strokeWidth={1.5} />
-            <span className="text-[10px] leading-none font-semibold tracking-wider uppercase">{x.short}</span>
             {x.page === "build" && running && !releasing && (
               <span className="absolute top-1 right-1 flex size-2" role="img" aria-label="Run in progress">
                 <span className="bg-brand status-ping absolute inline-flex size-full rounded-full" />
@@ -78,6 +79,7 @@ export function Sidebar({ page, onPage, running, testFailures, releasing }: Prop
               <span className="bg-danger absolute top-1 right-1 size-2 rounded-full" role="img" aria-label="Failed tests in the latest run" />
             )}
           </button>
+        </Hint>
     );
   };
 

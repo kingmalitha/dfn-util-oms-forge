@@ -43,7 +43,7 @@ export function CellDetail({ t, seed, cell, label, localDiffers }: { t: TierTrac
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="field-label">{cell.state === "equivalent" ? "Equivalent commit" : "Commit"}</span>
           <span className="font-mono">{cell.via.short}</span>
-          <CopyButton text={cell.via.hash} label="Copy full hash" className="size-5" />
+          <CopyButton text={cell.via.hash} label="Copy full hash" className="size-6" />
           <span className="text-muted-foreground min-w-0 truncate">{cell.via.subject}</span>
         </div>
       )}

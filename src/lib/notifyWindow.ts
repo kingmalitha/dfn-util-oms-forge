@@ -1,6 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { currentMonitor, getCurrentWindow, primaryMonitor } from "@tauri-apps/api/window";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { themeBackground } from "@/lib/theme";
 
 export type NotifyKind = "passed" | "failed" | "cancelled" | "neutral" | "attention";
 export type NotifyPayload = { body: string; kind: NotifyKind };
@@ -37,7 +38,7 @@ export async function showNotifyWindow(p: NotifyPayload): Promise<void> {
     y,
     decorations: false,
     transparent: false,
-    backgroundColor: "#0a0a0a",
+    backgroundColor: themeBackground(),
     alwaysOnTop: true,
     skipTaskbar: true,
     resizable: false,

@@ -47,7 +47,7 @@ export function CommitMatrix({ t }: { t: TierTrace }) {
               <tr key={s.id} className="border-b last:border-b-0">
                 <td className="px-4 py-2 font-mono whitespace-nowrap">
                   {s.short}
-                  <CopyButton text={s.hash} label="Copy full hash" className="ml-1 size-5 align-middle" />
+                  <CopyButton text={s.hash} label="Copy full hash" className="ml-1 size-6 align-middle" />
                 </td>
                 <td className="max-w-80 px-4 py-2">
                   <Hint label={s.subject}>
@@ -69,14 +69,14 @@ export function CommitMatrix({ t }: { t: TierTrace }) {
                         aria-pressed={on}
                         aria-label={`${tone.label}: ${s.short} in ${r.label}`}
                         className={cn(
-                          "focus-visible:ring-ring/50 flex h-8 w-full min-w-28 items-center gap-1.5 border px-2 text-left text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase outline-none focus-visible:ring-2",
+                          "focus-visible:ring-ring/50 flex h-8 w-full min-w-28 items-center gap-1.5 border px-2 text-left text-meta font-semibold tracking-wider whitespace-nowrap uppercase outline-none focus-visible:ring-2",
                           tone.text,
                           on ? "border-foreground" : "border-transparent hover:border-border",
                         )}
                       >
                         <Glyph state={c.state} />
                         {tone.label}
-                        {c.state === "equivalent" && c.via && <span className="font-mono text-[10px] font-normal tracking-normal normal-case">as {c.via.short}</span>}
+                        {c.state === "equivalent" && c.via && <span className="font-mono text-2xs font-normal tracking-normal normal-case">as {c.via.short}</span>}
                       </button>
                     </td>
                   );

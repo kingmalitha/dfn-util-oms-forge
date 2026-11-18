@@ -74,7 +74,7 @@ export function useRelease(b: Build) {
   );
 
   const check = useCallback(
-    async (plan: ReleasePlan, opts: { resume?: boolean } = {}): Promise<Preflight | null> => {
+    async (plan: ReleasePlan, opts: { resume?: boolean; force?: boolean } = {}): Promise<Preflight | null> => {
       if (!settings) return null;
       setChecking(true);
       try {
@@ -143,12 +143,16 @@ export function useRelease(b: Build) {
     [settings, exclusive, onCancel, runOne],
   );
 
-  /** Start a new release. `confirmed` are the warnings the user accepted. Errors out if the checks now block. */
+  /**
+   * Start a new release. `confirmed` are the warnings the user accepted. Errors out if the checks now block.
+   * `force` ("Release anyway") demotes git-state errors (uncommitted, unpushed, no upstream, behind) to warnings;
+   * the record then lists every warning of the re-check, so the release shows what was overridden.
+   */
   const start = useCallback(
-    async (plan: ReleasePlan, lastLabel: string, confirmed: string[]) => {
+    async (plan: ReleasePlan, lastLabel: string, confirmed: string[], force = false) => {
       if (!settings) return;
       setError("");
-      const p = await check(plan);
+      const p = await check(plan, { force });
       if (!p || p.blocking) {
         setError("The checks have blocking problems; the release was not started.");
         return;
@@ -172,7 +176,7 @@ export function useRelease(b: Build) {
         mavenOpts: settings.mavenOpts,
         startedAt,
         status: "running",
-        warnings: confirmed,
+        warnings: force ? p.warnings : confirmed,
         config: structuredClone(profile.release),
         steps: stepRecords(settings, profile.release),
         overrides: [],

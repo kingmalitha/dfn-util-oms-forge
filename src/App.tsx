@@ -36,7 +36,7 @@ import { useRelease } from "@/lib/useRelease";
 import { useMcpServer } from "@/lib/mcp/useMcpServer";
 import type { ToolHost } from "@/lib/mcp/tools";
 import { testArgs, type TestTarget } from "@/lib/reports";
-import { checkUpstream, collectOutcomes, failuresByTier, itModeArgs, rerunTierArgs, type RerunOptions, type RerunOutcome, type TierFailures, type UpstreamCheck } from "@/lib/rerunFailed";
+import { checkUpstream, collectOutcomes, failuresByTier, itModeArgs, itTierArgs, rerunTierArgs, type RerunOptions, type RerunOutcome, type TierFailures, type UpstreamCheck } from "@/lib/rerunFailed";
 import { listRuns, type RunRecord } from "@/lib/history";
 import { selectedTiers, type TierSelection } from "@/lib/runner";
 import { reportHasProblems } from "@/lib/versionCheck";
@@ -68,7 +68,14 @@ function App() {
   const pendingThunk = useRef<(() => void) | null>(null);
   const [stalePlan, setStalePlan] = useState<{ failures: TierFailures[]; alsoMake: boolean; check: UpstreamCheck } | null>(null);
   const [rerunOutcomes, setRerunOutcomes] = useState<RerunOutcome[]>([]);
-  const [page, setPage] = useState<Page>("build");
+  // The open page survives a reload (F5 / Ctrl+R) but not an app restart: kept in sessionStorage.
+  const [page, setPage] = useState<Page>(() => {
+    const p = sessionStorage.getItem("omsforge.page");
+    return p && ["build", "tests", "history", "release", "notes", "integrations", "artifacts", "trace", "settings"].includes(p) ? (p as Page) : "build";
+  });
+  useEffect(() => {
+    sessionStorage.setItem("omsforge.page", page);
+  }, [page]);
   // A request to open one integration's detail (palette "Go to MCP"); cleared by any other navigation.
   const [integrationRequest, setIntegrationRequest] = useState<{ id: string; n: number } | undefined>();
   const navigate = useCallback((p: Page, detail?: string) => {
@@ -104,13 +111,28 @@ function App() {
   // Build page stepper: 0 = BUILD LOG, 1 = RESULT. A run start opens the log; a finished run opens the result.
   const [buildStep, setBuildStep] = useState(0);
   const [testFilter, setTestFilter] = useState<TestFilter | undefined>();
+  // Tests page stepper: 0 = SELECT, 1 = OUTPUT, 2 = RESULTS. Survives a reload like the page.
+  const [testsStep, setTestsStep] = useState(() => {
+    const s = Number(sessionStorage.getItem("omsforge.testsStep"));
+    return s === 1 || s === 2 ? s : 0;
+  });
+  useEffect(() => {
+    sessionStorage.setItem("omsforge.testsStep", String(testsStep));
+  }, [testsStep]);
   const wasRunning = useRef(false);
+  // Only a run started on the Tests page moves the Tests step; a build from the Build page leaves it alone.
+  const testsRun = useRef(false);
   const resultReady = !!b.result || !!b.error;
   useEffect(() => {
     if (running) {
       setBuildStep(0);
       setTestFilter(undefined);
-    } else if (wasRunning.current && resultReady) setBuildStep(1);
+      testsRun.current = page === "tests";
+      if (testsRun.current) setTestsStep(1);
+    } else if (wasRunning.current && resultReady) {
+      setBuildStep(1);
+      if (testsRun.current) setTestsStep(2);
+    }
     wasRunning.current = running;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running]);
@@ -274,7 +296,9 @@ function App() {
       mode: TEST_MODE,
       customArgs: modeArgs,
       selection: { kind: "single", tier },
-      argsOverride: { [tier]: testArgs(t, modeArgs, b.settings!.offline, profile.tiers[tier].extraArgs) },
+      argsOverride: {
+        [tier]: testArgs(t, modeArgs, b.settings!.offline, t.source === "failsafe" && !itTierArgs(modes) ? "" : profile.tiers[tier].extraArgs),
+      },
     });
   };
 
@@ -285,6 +309,7 @@ function App() {
     buildBase: b.settings!.buildBase,
     modeArgs: rerunModeArgs,
     itArgs: itModeArgs(modes),
+    itTierArgs: itTierArgs(modes),
     extraArgs: profile.tiers[tier].extraArgs,
   });
   const failures = failuresByTier(b.tiers, b.tierKeys);
@@ -505,6 +530,7 @@ function App() {
       keywords: ["class", "method"],
       run: () => {
         setPage("tests");
+        setTestsStep(0);
         focusById("test-class");
       },
     });
@@ -609,7 +635,7 @@ function App() {
       <div className="relative flex min-w-0 flex-1 flex-col">
 
         <main className="min-h-0 flex-1 overflow-y-auto">
-        <div className={cn("mx-auto flex w-full max-w-[1500px] flex-col gap-4 p-6", page === "history" || page === "settings" ? "h-full" : "min-h-full")}>
+        <div className={cn("mx-auto flex w-full max-w-[1500px] flex-col gap-4 p-6", page === "history" || page === "settings" || (page === "build" && buildStep === 0) || (page === "tests" && testsStep === 1) ? "h-full" : "min-h-full")}>
         {page === "settings" ? (
           <SettingsPage settings={b.settings} onSave={b.updateSettings} tabRequest={settingsTab} busy={b.running || rel.live} />
         ) : page === "history" ? (
@@ -663,12 +689,18 @@ function App() {
             onRunTest={runTest}
             busy={b.running}
             ide={b.settings.ide}
-            rerun={
-              <>
-                {rerunBar}
-                {rerunResult}
-              </>
-            }
+            rerun={rerunResult}
+            rerunBar={rerunBar}
+            step={testsStep}
+            onStep={setTestsStep}
+            runningTier={b.tierKeys.find((k) => b.tiers[k]?.status === "running")}
+            now={now}
+            onStop={() => setConfirmStop(true)}
+            failedCount={failedTestCount}
+            hasResult={resultReady}
+            passed={!testFailures && b.result?.status === "passed"}
+            filter={testFilter}
+            onFilter={setTestFilter}
           />
         ) : (
           <>
@@ -802,7 +834,10 @@ function App() {
                 {testFailures && (
                   <button
                     type="button"
-                    onClick={() => setPage("tests")}
+                    onClick={() => {
+                      setTestsStep(2);
+                      setPage("tests");
+                    }}
                     className="text-danger flex items-center gap-2 self-start text-xs outline-none hover:underline focus-visible:underline"
                   >
                     <span>{failedTestCount > 0 ? `${failedTestCount} failed test${failedTestCount === 1 ? "" : "s"}` : "Forked VM crash"}</span>

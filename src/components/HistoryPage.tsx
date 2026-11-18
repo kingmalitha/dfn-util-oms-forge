@@ -14,7 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { TablePager, usePaged } from "@/components/ui/table-pager";
 import { deleteRun, listRuns, loadRunStore, previousTierRun, type HistoryStatus, type RunRecord } from "@/lib/history";
 import { CUSTOM_MODE, TEST_MODE, modeArgsText, splitArgs } from "@/lib/maven";
-import { failuresByTier, itModeArgs, type RerunOptions } from "@/lib/rerunFailed";
+import { failuresByTier, itModeArgs, itTierArgs, type RerunOptions } from "@/lib/rerunFailed";
 import { listReleases, type ReleaseRecord, type ReleaseStatus } from "@/lib/release";
 import type { ModuleTime } from "@/lib/reactor";
 import type { LogStore } from "@/lib/logstore";
@@ -568,6 +568,7 @@ function RunDetail({ run, allRuns, settings, onBack, onRerun, busy, onDeleted }:
           buildBase: settings.buildBase,
           modeArgs,
           itArgs: itModeArgs(settings.buildModes),
+          itTierArgs: itTierArgs(settings.buildModes),
           extraArgs: profile?.tiers[tier].extraArgs ?? "",
         })}
       />

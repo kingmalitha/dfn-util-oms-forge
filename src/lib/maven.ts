@@ -74,7 +74,7 @@ export function buildMavenArgs(cfg: MavenConfig, mode: BuildMode, tierExtraArgs:
     ...(cfg.offline ? ["-o"] : []),
     ...pl,
     ...(perf.threads && perf.threads !== "off" ? ["-T", perf.threads] : []),
-    ...splitArgs(tierExtraArgs),
+    ...(modeCfg?.tierArgs === false ? [] : splitArgs(tierExtraArgs)),
     ...(isCustom ? splitArgs(customArgs) : []),
   ];
 }

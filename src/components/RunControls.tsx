@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useState } from "react";
 import { Play, Square } from "lucide-react";
 import { SmartBuildPanel } from "@/components/SmartBuildPanel";
 import { ModuleSelect } from "@/components/ModuleSelect";
@@ -50,53 +50,8 @@ interface Props {
   onSmartApply: (selection: TierSelection, modules: Partial<Record<TierKey, string[]>>) => void;
 }
 
-const GROUP_RING = "focus-within:ring-1 focus-within:ring-foreground/40";
-
 export function RunControls(p: Props) {
   const [confirmStop, setConfirmStop] = useState(false);
-  const cardRef = useRef<HTMLDivElement>(null);
-  const runRef = useRef<HTMLButtonElement>(null);
-  const focusGroup = (g: "mode" | "tiers" | "run" | "custom") => {
-    const root = cardRef.current;
-    if (!root) return;
-    const el =
-      g === "run"
-        ? runRef.current
-        : g === "custom"
-          ? root.querySelector<HTMLElement>("#custom-args")
-          : root.querySelector<HTMLElement>('[data-kgroup="' + g + '"] [role="tab"][data-state="active"]');
-    el?.focus();
-  };
-  // Wizard flow: Enter moves mode -> tiers -> run; Shift+Enter or Escape goes back. Inputs and dialogs are left alone.
-  const onCardKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (p.running || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
-    if (e.key !== "Enter" && e.key !== "Escape") return;
-    const t = e.target as HTMLElement;
-    if (!e.currentTarget.contains(t) || t.closest('[role="dialog"]')) return; // portal events (dialogs) bubble through React
-    const back = e.key === "Escape" || e.shiftKey;
-    if (t.id === "custom-args") {
-      e.preventDefault();
-      focusGroup(back ? "mode" : "tiers");
-      return;
-    }
-    if (t.closest("input, textarea, select")) return;
-    const g = t.closest<HTMLElement>("[data-kgroup]")?.dataset.kgroup ?? (t === runRef.current ? "run" : "");
-    if (g === "mode" && !back) {
-      e.preventDefault();
-      focusGroup(p.mode === CUSTOM_MODE ? "custom" : "tiers");
-    } else if (g === "tiers") {
-      e.preventDefault();
-      focusGroup(back ? (p.mode === CUSTOM_MODE ? "custom" : "mode") : "run");
-    } else if (g === "run" && back) {
-      e.preventDefault();
-      focusGroup("tiers");
-    }
-  };
-  // Start on the selected Build mode tab when the page opens.
-  useEffect(() => {
-    if (!p.running) focusGroup("mode");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
   const skipTotal = p.selectedTiers.reduce((n, k) => n + p.skipModules[k].length, 0);
   const picked = p.selectedTiers.some((k) => (p.moduleSel[k] ?? []).length > 0);
   const modulesSummary = picked
@@ -143,14 +98,14 @@ export function RunControls(p: Props) {
     <div className="bg-card border">
       <SmartBuildPanel profile={p.profile} running={p.running} currentTiers={p.selectedTiers} onApply={p.onSmartApply} />
     </div>
-    <div ref={cardRef} onKeyDown={onCardKey} className="bg-card group/card border">
+    <div className="bg-card group/card border">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-4 p-5">
       <div className="flex flex-col gap-1">
         <span id="mode-label" className="field-label">
           Build mode
         </span>
         <Tabs value={p.mode} onValueChange={p.onMode} activationMode="automatic">
-          <TabsList aria-labelledby="mode-label" data-kgroup="mode" className={GROUP_RING}>
+          <TabsList aria-labelledby="mode-label">
             {p.modes.map((m) => (
               <Hint key={m.id} label={m.args || "No extra arguments"}>
                 <TabsTrigger value={m.id} disabled={p.running} className="max-w-48 truncate">
@@ -186,7 +141,7 @@ export function RunControls(p: Props) {
       <div className="flex flex-col gap-1">
         <span id="tiers-label" className="field-label">Tiers</span>
         <Tabs value={selValue} onValueChange={onSel} activationMode="automatic">
-          <TabsList aria-labelledby="tiers-label" data-kgroup="tiers" className={GROUP_RING}>
+          <TabsList aria-labelledby="tiers-label">
             {tierOptions.map((o) => (
               <Hint key={o.value} label={o.title} kbd={`Alt+${o.key}`}>
                 <TabsTrigger value={o.value} disabled={p.running}>
@@ -224,7 +179,7 @@ export function RunControls(p: Props) {
             <Square className="fill-current" /> Stop
           </Button>
         ) : (
-          <Button ref={runRef} className="h-10 min-w-40 px-6" onClick={p.onStart}>
+          <Button className="h-10 min-w-40 px-6" onClick={p.onStart}>
             <Play className="fill-current" /> Run build
           </Button>
         )}

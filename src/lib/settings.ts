@@ -220,6 +220,11 @@ export interface BuildModeConfig {
   args: string;
   /** Run `clean` (from the base goals). Off gives an incremental build with a risk of stale classes. */
   clean: boolean;
+  /**
+   * Append each tier's extra args (e.g. Country's -DforkCount=0). Off for integration-test modes: in-process
+   * (unforked) ITs share one JVM across modules, so state such as the H2 "created" flag leaks between them.
+   */
+  tierArgs: boolean;
 }
 
 /** JIRA Cloud connection. The API token is NOT here: it lives in the OS credential store (see secrets.ts). */
@@ -355,9 +360,9 @@ export const SFC_PROFILE: ProfileRecord = {
 };
 
 export const DEFAULT_BUILD_MODES: BuildModeConfig[] = [
-  { id: "fast", name: "Fast", args: "-DskipTests", clean: true },
-  { id: "unit", name: "Unit", args: "", clean: true },
-  { id: "it", name: "IT", args: "-PIntegrationTestL1", clean: true },
+  { id: "fast", name: "Fast", args: "-DskipTests", clean: true, tierArgs: true },
+  { id: "unit", name: "Unit", args: "", clean: true, tierArgs: true },
+  { id: "it", name: "IT", args: "-PIntegrationTestL1", clean: true, tierArgs: false },
 ];
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -659,7 +664,14 @@ export function normalizeSettings(raw: StoredSettings | undefined): Settings {
     offline: raw.offline ?? d.offline,
     // Migration: seed the defaults when modes were never stored.
     buildModes: Array.isArray(raw.buildModes)
-      ? raw.buildModes.map((m) => ({ id: m.id || crypto.randomUUID(), name: m.name ?? "", args: m.args ?? "", clean: m.clean ?? true }))
+      ? raw.buildModes.map((m) => ({
+          id: m.id || crypto.randomUUID(),
+          name: m.name ?? "",
+          args: m.args ?? "",
+          clean: m.clean ?? true,
+          // Migration: modes stored before tierArgs take the seeded default for their id (IT off), else on.
+          tierArgs: m.tierArgs ?? DEFAULT_BUILD_MODES.find((d) => d.id === m.id)?.tierArgs ?? true,
+        }))
       : d.buildModes,
     m2Repo: raw.m2Repo ?? d.m2Repo,
     // Migration: settings stored before the Artifacts rework get the seeded cleanup group path.

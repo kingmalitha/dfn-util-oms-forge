@@ -368,6 +368,16 @@
           ]
         },
         {
+          "name": "git-compare-tags",
+          "cmd": "git",
+          "args": [
+            "for-each-ref",
+            "--sort=-creatordate",
+            "--format=%(refname)|%(objectname)|%(objecttype)|%(*objectname)|%(*objecttype)|%(creatordate:unix)",
+            "refs/tags"
+          ]
+        },
+        {
           "name": "git-trace-refs",
           "cmd": "git",
           "args": [
@@ -420,6 +430,60 @@
             "--fixed-strings",
             {
               "validator": "^--grep=[^\\x00-\\x1f]{1,200}$"
+            },
+            "--format=%H%x1f%h%x1f%B%x1e",
+            "-n",
+            "5000"
+          ]
+        },
+        {
+          "name": "git-compare-count",
+          "cmd": "git",
+          "args": [
+            "rev-list",
+            "--left-right",
+            "--count",
+            "--no-merges",
+            {
+              "validator": "^[0-9a-f]{40}[.]{3}[0-9a-f]{40}$"
+            }
+          ]
+        },
+        {
+          "name": "git-compare-log",
+          "cmd": "git",
+          "args": [
+            "log",
+            "--no-merges",
+            "--format=%H%x1f%h%x1f%an%x1f%ct%x1f%B%x1e",
+            "-n",
+            {
+              "validator": "^[0-9]{1,4}$"
+            },
+            "--skip",
+            {
+              "validator": "^[0-9]{1,7}$"
+            },
+            {
+              "validator": "^[0-9a-f]{40}[.]{2}[0-9a-f]{40}$"
+            }
+          ]
+        },
+        {
+          "name": "git-compare-grep",
+          "cmd": "git",
+          "args": [
+            "log",
+            {
+              "validator": "^[0-9a-f]{40}$"
+            },
+            "-i",
+            "-E",
+            {
+              "validator": "^--grep=[A-Za-z0-9|-]{1,2000}$"
+            },
+            {
+              "validator": "^--since=[0-9]{4}-[0-9]{2}-[0-9]{2}$"
             },
             "--format=%H%x1f%h%x1f%B%x1e",
             "-n",

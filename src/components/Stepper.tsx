@@ -9,6 +9,8 @@ export interface StepItem {
   dot?: string;
   /** Number tile in the danger colour. */
   bad?: boolean;
+  /** Short text in the danger colour after the label (e.g. "3 failed"). */
+  badge?: string;
 }
 
 interface Props {
@@ -50,6 +52,7 @@ export function Stepper({ steps, step, onStep, reached, label }: Props) {
               </span>
               <span className={cn("field-label min-w-0 truncate", active ? "text-foreground" : "text-muted-foreground")}>{s.label}</span>
               {s.dot && <span className={cn("size-2 shrink-0 rounded-full", s.dot)} aria-hidden />}
+              {s.badge && <span className="text-danger shrink-0 text-xs tabular-nums">{s.badge}</span>}
             </button>
             {i < steps.length - 1 && <span className={cn("mx-3 hidden h-px flex-1 transition-colors duration-150 sm:block", i < reached ? "bg-foreground/60" : "bg-border")} aria-hidden />}
           </li>

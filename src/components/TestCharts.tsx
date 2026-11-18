@@ -86,7 +86,7 @@ function StackedBar({ counts, widthPct = 100, thin, onSelect, name }: BarProps) 
               type="button"
               aria-label={`${label}. Show in failed tests`}
               onClick={onSelect}
-              className={cn(cls, "cursor-pointer focus-visible:ring-2 focus-visible:ring-white/60 motion-safe:transition-opacity hover:opacity-80")}
+              className={cn(cls, "cursor-pointer focus-visible:ring-2 focus-visible:ring-ring motion-safe:transition-opacity hover:opacity-80")}
               style={{ flexGrow: n, flexBasis: 0 }}
             >
               {tip}
@@ -244,7 +244,7 @@ export function TestModuleBars({ tiers, tierKeys, tierLabels, onFilter }: Module
                 type="button"
                 aria-label={`${label}. Filter failed tests`}
                 onClick={onFilter ? () => onFilter({ tier: r.tier, module: r.module }) : undefined}
-                className="hover:bg-secondary grid grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto] items-center gap-3 px-2 py-1 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+                className="hover:bg-secondary grid grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto] items-center gap-3 px-2 py-1 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
               >
                 <Hint label={full}>
                   <span className="truncate font-mono">

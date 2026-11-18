@@ -56,7 +56,7 @@ export function TestDigest({ tiers, tierKeys, tierLabels, tierPaths, modeArgs, o
       type="button"
       onClick={onClearFilter}
       aria-label="Clear failed tests filter"
-      className="bg-secondary hover:bg-accent flex max-w-full items-center gap-1.5 self-start border px-2 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+      className="bg-secondary hover:bg-accent flex max-w-full items-center gap-1.5 self-start border px-2 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
     >
       <span className="min-w-0 truncate">Filtered: {[filter.tier && tierRole(filter.tier), filter.module !== undefined && (filter.module || "(root)")].filter(Boolean).join(" · ")}</span>
       <X className="size-3 shrink-0" />

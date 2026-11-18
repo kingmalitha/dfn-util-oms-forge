@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { AlertCircle, ChevronDown, ChevronUp, Maximize2, Minimize2, Search, Terminal } from "lucide-react";
+import { AlertCircle, ArrowDownToLine, ChevronDown, ChevronUp, Maximize2, Minimize2, Search, Terminal } from "lucide-react";
 import { Hint } from "@/components/Hint";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyMedia } from "@/components/ui/empty";
@@ -222,6 +222,20 @@ export function LogViewer({ store, tierKeys, tierLabels, emptyText = "Maven outp
           <Hint label="Jump to the first [ERROR] line">
             <Button size="sm" variant="outline" onClick={jumpFirstError}>
               <AlertCircle className="text-danger" /> First error
+            </Button>
+          </Hint>
+          <Hint label="Scroll to the last line">
+            <Button
+              size="icon-sm"
+              variant="outline"
+              disabled={lines.length === 0}
+              onClick={() => {
+                const el = box.current;
+                if (el) el.scrollTop = el.scrollHeight;
+              }}
+              aria-label="Go to bottom"
+            >
+              <ArrowDownToLine />
             </Button>
           </Hint>
           <label className="field-label has-focus-visible:ring-ring/50 flex cursor-pointer items-center gap-2 px-2 py-1.5 has-focus-visible:ring-2">

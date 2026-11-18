@@ -161,7 +161,7 @@ export const commandsGroup: SettingsGroupDef = {
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => edit((d) => void d.buildModes.push({ id: crypto.randomUUID(), name: "New mode", args: "", clean: true }))}
+                onClick={() => edit((d) => void d.buildModes.push({ id: crypto.randomUUID(), name: "New mode", args: "", clean: true, tierArgs: true }))}
               >
                 <Plus /> Add mode
               </Button>
@@ -204,11 +204,18 @@ export const commandsGroup: SettingsGroupDef = {
                   />
                   <span>Clean (drops "clean" from the base goals when off)</span>
                 </label>
+                <label className="field-label flex items-center gap-2">
+                  <Switch
+                    checked={m.tierArgs}
+                    onCheckedChange={(v) => edit((d) => void (d.buildModes.find((x) => x.id === m.id)!.tierArgs = v))}
+                  />
+                  <span>Apply tier extra args (turn off for integration tests, e.g. so -DforkCount=0 is not used)</span>
+                </label>
                 {!m.clean && (
                   <div className="text-warning text-xs">Incremental build: faster, but stale classes can survive. Switch it back on if results look wrong.</div>
                 )}
                 <div className="text-muted-foreground bg-secondary px-3 py-2.5 font-mono text-xs break-all">
-                  {formatCommand(buildMavenArgs(draft, m.id, "")).replace(/$/, " <tier extraArgs>")}
+                  {formatCommand(buildMavenArgs(draft, m.id, "")) + (m.tierArgs ? " <tier extraArgs>" : "")}
                 </div>
               </div>
             ))}

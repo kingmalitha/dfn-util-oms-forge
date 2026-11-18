@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="dark" style="background: #0a0a0a">
+<html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/oms-forge-logo-dark.svg" />
@@ -141,10 +141,22 @@
         #splash .splash-dots i:nth-child(2),
         #splash .splash-dots i:nth-child(3) { background: #8a8a8a; }
       }
+      /* Light theme (html without .dark): splash basics; the app itself uses index.css tokens. */
+      html:not(.dark), html:not(.dark) body, html:not(.dark) #splash { background: #ffffff; }
+      html:not(.dark) #splash { color: #171717; }
+      html:not(.dark) #splash img { content: url("/oms-forge-logo.svg"); }
     </style>
+    <script>
+      // Apply the stored theme before first paint (see src/lib/theme.ts).
+      (function () {
+        var t = localStorage.getItem("oms-forge-theme");
+        var light = t === "light" || (t === "system" && matchMedia("(prefers-color-scheme: light)").matches);
+        if (light) document.documentElement.classList.remove("dark");
+      })();
+    </script>
   </head>
 
-  <body style="background: #0a0a0a">
+  <body>
     <div id="root"></div>
     <div id="splash" data-tauri-drag-region>
       <img data-tauri-drag-region src="/oms-forge-logo-dark.svg" alt="" />

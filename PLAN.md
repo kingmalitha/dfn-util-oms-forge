@@ -143,7 +143,7 @@ src-tauri/                        plugin registration, mcp.rs, keyring commands,
 - Release note template mapping (implemented, awaiting try-out, see DONE.md): open ideas are custom delimiters, nested-section rows, a "Open preview in Word" action (needs a shell capability) and per-note-type rows from JIRA fields.
 
 ### Trace (v1 done, see DONE.md)
-- v3: recent queries list, branch-vs-branch comparison (Jira ids in A missing from B), MCP `trace_change` tool (read-only).
+- v3: recent queries list, Jira grouping in Compare (group the missing commits of A by Jira id), MCP `trace_change` tool (read-only).
 
 ### Out of scope
 Git commit/push, deployment/Ansible, database access, code signing (for now).

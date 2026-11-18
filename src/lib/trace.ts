@@ -80,6 +80,8 @@ export interface RawRef {
   /** Committer date of the tip, epoch seconds. */
   tipDate: number;
   remote: boolean;
+  /** A tag (Compare only): `label` is `tags/<name>`, `tip` the tagged commit. */
+  tag?: boolean;
 }
 export interface RawPair {
   local?: RawRef;
@@ -112,9 +114,13 @@ export interface TraceOpts {
   skipOlder: boolean;
   /** Commits whose subject starts with one of these (case-insensitive, then a space, | : - or the end) start out excluded from the status. */
   excludePrefixes: string[];
+  /** Compare mode: commits per page (10..500). */
+  compareLimit: number;
+  /** Compare mode: days before the oldest listed commit that the cherry-pick and Jira checks look back (30..3650). */
+  compareLookbackDays: number;
 }
 
-export const DEFAULT_TRACE_OPTS: TraceOpts = { cherrySelected: true, cherryAll: false, cherryAllLimit: 20, mention: true, skipOlder: true, excludePrefixes: ["REL"] };
+export const DEFAULT_TRACE_OPTS: TraceOpts = { cherrySelected: true, cherryAll: false, cherryAllLimit: 20, mention: true, skipOlder: true, excludePrefixes: ["REL"], compareLimit: 50, compareLookbackDays: 180 };
 
 export interface TierTrace {
   tier: TierKey;
@@ -899,6 +905,301 @@ export function toMarkdown(r: TraceResult, excluded: ReadonlySet<string> = new S
       const dots = included.map((x) => DOT_CHAR[dotKind(e.primary.cells[x.id])]).join(" ");
       const where = [e.local ? "L" : "", e.origin ? "O" : ""].filter(Boolean).join("+");
       lines.push(`| ${[cell(e.name), where, status, dots].join(" | ")} |`);
+    }
+    lines.push("");
+  }
+  return lines.join("\n");
+}
+
+/** Tags of a repo, newest first; annotated tags resolve to the tagged commit, tags of non-commits are skipped. */
+async function listTags(run: Run): Promise<{ refs: RawRef[]; error?: string }> {
+  const out = await run.git("compare-tags", ["for-each-ref", "--sort=-creatordate", "--format=%(refname)|%(objectname)|%(objecttype)|%(*objectname)|%(*objecttype)|%(creatordate:unix)", "refs/tags"]);
+  if (out.code !== 0) return { refs: [], error: out.stderr.trim() || `git exited with ${out.code}` };
+  const refs: RawRef[] = [];
+  for (const line of out.stdout.split(/\r?\n/)) {
+    const [ref, obj, type, peeled, peeledType, date] = line.split("|").map((x) => x.trim());
+    const tip = peeled || obj;
+    if ((peeled ? peeledType : type) !== "commit") continue;
+    if (!ref || !/^[0-9a-f]{40}$/.test(tip ?? "") || !/^refs\/tags\/[A-Za-z0-9._/@+-]+$/.test(ref)) continue;
+    const name = ref.slice("refs/tags/".length);
+    refs.push({ ref, name, label: `tags/${name}`, tip, tipDate: Number(date) || 0, remote: false, tag: true });
+  }
+  return { refs };
+}
+
+/** What Compare can pick: branches plus tags. A tag listing failure leaves the branches usable. */
+async function listCompareRefs(run: Run): Promise<{ refs: RawRef[]; error?: string }> {
+  const [b, t] = await Promise.all([listRefs(run), listTags(run)]);
+  return { refs: [...b.refs, ...t.refs], error: b.error };
+}
+
+/** Every local and origin branch and every tag of a repo (the Compare pickers choose between them). */
+export async function listTierRefs(path: string): Promise<RawRef[]> {
+  return (await listCompareRefs(new Run(path))).refs;
+}
+
+export type CompareState = "missing" | "equivalent" | "mentioned";
+
+export interface CompareCommit {
+  hash: string;
+  short: string;
+  author: string;
+  /** Committer date, epoch seconds. */
+  date: number;
+  subject: string;
+  /** missing = not on the other branch; equivalent = same patch on the other branch under another hash; mentioned = its Jira id appears in a commit message on the other branch. */
+  state: CompareState;
+  jira?: string;
+  /** The exclude prefix that matched the subject. */
+  excluded?: string;
+  /** Full hash of the counterpart on the other side (equivalent: same subject; mentioned: the commit naming the Jira id), when it is among the loaded commits. */
+  match?: string;
+}
+
+/** One side of a compare: the commits loaded so far (newest first). */
+export interface CompareSide {
+  commits: CompareCommit[];
+  /** Commits skipped before the first loaded one; the next page starts at offset + commits.length. */
+  offset: number;
+  hasMore: boolean;
+}
+
+export interface CompareResult {
+  /** Ref labels as picked (for example "development" or "origin/development"). */
+  a: string;
+  b: string;
+  /** Resolved tips (40-hex) of A and B at the first page; later pages use these, not the moved refs. */
+  aTip: string;
+  bTip: string;
+  /** Commits only in A / only in B (merges not counted). */
+  onlyA: number;
+  onlyB: number;
+  /** Commits in A not in B, and in B not in A. */
+  sideA: CompareSide;
+  sideB: CompareSide;
+  error?: string;
+  commands: string[];
+  ms: number;
+}
+
+export interface CompareOptions {
+  path: string;
+  /** Ref labels (see RawRef.label). */
+  a: string;
+  b: string;
+  limit: number;
+  /** First commit of each side (0 = newest). */
+  offset: number;
+  excludePrefixes: string[];
+  /** Days before the oldest listed commit that the cherry-pick and Jira checks look back. */
+  lookbackDays: number;
+  onProgress?: (text: string) => void;
+  isCancelled?: () => boolean;
+}
+
+export interface CompareMoreOptions {
+  path: string;
+  result: CompareResult;
+  side: "a" | "b";
+  limit: number;
+  excludePrefixes: string[];
+  lookbackDays: number;
+  onProgress?: (text: string) => void;
+  isCancelled?: () => boolean;
+}
+
+const JIRA_IN_TEXT = /[A-Z][A-Z0-9]+-\d+/;
+const COMPARE_FORMAT = "--format=%H%x1f%h%x1f%an%x1f%ct%x1f%B%x1e";
+const GREP_CHUNK = 40;
+
+function parseCompareCommits(stdout: string, excludePrefixes: string[]): CompareCommit[] {
+  return parseRecords(stdout).map((f) => {
+    const msg = f[4] ?? "";
+    const subject = firstLine(msg);
+    const jira = (JIRA_IN_TEXT.exec(subject) ?? JIRA_IN_TEXT.exec(msg))?.[0];
+    return { hash: f[0], short: f[1] || shortOf(f[0]), author: f[2] ?? "", date: Number(f[3]) || 0, subject, state: "missing" as CompareState, jira, excluded: excludedBy(subject, excludePrefixes) };
+  });
+}
+
+interface MarkCtx {
+  run: Run;
+  ra: Pick<RawRef, "tip">;
+  rb: Pick<RawRef, "tip">;
+  lookbackDays: number;
+  out: CompareResult;
+  commands: string[];
+  isCancelled?: () => boolean;
+  onProgress?: (text: string) => void;
+}
+
+/**
+ * Marks both loaded sides: `=` commits of one cherry call over B...A become "equivalent" and are paired across the sides by identical subject;
+ * then a Jira grep per side against the other branch's tip (only `fresh` commits and mentions still lacking a match). Returns an error text or undefined.
+ */
+async function markCompare(c: MarkCtx, fresh: Set<CompareCommit>): Promise<string | undefined> {
+  const { run, out } = c;
+  const stderrOf = (g: GitOut) => g.stderr.trim() || `git exited with ${g.code}`;
+  const loaded = [...out.sideA.commits, ...out.sideB.commits];
+  if (loaded.length === 0) return undefined;
+  // --since = oldest loaded commit of either side minus the look-back (a copy never predates its original).
+  const since = ymd(Math.min(...loaded.map((x) => x.date * 1000 || Date.now())) - Math.min(3650, Math.max(30, c.lookbackDays)) * DAY);
+  const ch = ["log", "--cherry-mark", "--left-right", "--no-merges", "--format=%m%x1f%H%x1f%h%x1f%at%x1f%s", `--since=${since}`, `${c.rb.tip}...${c.ra.tip}`];
+  c.commands.push(cmdText(ch));
+  c.onProgress?.("Checking cherry-picks...");
+  const ce = await run.git("trace-cherry", ch);
+  if (ce.code !== 0) return stderrOf(ce);
+  const bySubject = new Map<string, string[]>();
+  for (const f of ce.stdout.split(/\r?\n/).filter(Boolean).map((x) => x.split(US))) {
+    if (f[0] !== "=") continue;
+    const subject = f[4] ?? "";
+    bySubject.set(subject, [...(bySubject.get(subject) ?? []), f[1]]);
+  }
+  const pair = (mine: CompareCommit[], other: CompareCommit[]) => {
+    const otherHashes = new Set(other.map((x) => x.hash));
+    for (const x of mine) {
+      const hashes = bySubject.get(x.subject);
+      if (!hashes || !hashes.includes(x.hash)) continue;
+      x.state = "equivalent";
+      x.match = hashes.find((h) => h !== x.hash && otherHashes.has(h));
+    }
+  };
+  pair(out.sideA.commits, out.sideB.commits);
+  pair(out.sideB.commits, out.sideA.commits);
+  if (c.isCancelled?.()) return undefined;
+
+  // Mentioned: a still-missing commit whose Jira id appears in a commit message on the other branch (merges included; whole-token match).
+  const mention = async (mine: CompareCommit[], other: CompareCommit[], tip: string, label: string): Promise<string | undefined> => {
+    const targets = mine.filter((x) => x.jira && ((x.state === "missing" && fresh.has(x)) || (x.state === "mentioned" && !x.match)));
+    const ids = [...new Set(targets.map((x) => x.jira!))];
+    const found = new Map<string, string>();
+    for (let i = 0; i < ids.length; i += GREP_CHUNK) {
+      if (c.isCancelled?.()) break;
+      const chunk = ids.slice(i, i + GREP_CHUNK);
+      const gr = ["log", tip, "-i", "-E", `--grep=${chunk.join("|")}`, `--since=${since}`, "--format=%H%x1f%h%x1f%B%x1e", "-n", "5000"];
+      c.commands.push(cmdText(gr));
+      c.onProgress?.(`Checking Jira mentions on ${label}...`);
+      const g = await run.git("compare-grep", gr);
+      if (g.code !== 0) return stderrOf(g);
+      const recs = parseRecords(g.stdout);
+      for (const id of chunk) {
+        const m = messageMatcher("jira", id);
+        const hit = recs.filter((f) => m(f[2] ?? ""));
+        if (hit.length === 0) continue;
+        found.set(id, hit.find((f) => other.some((x) => x.hash === f[0]))?.[0] ?? "");
+      }
+    }
+    for (const x of targets) {
+      if (!x.jira || !found.has(x.jira)) continue;
+      if (x.state === "missing") x.state = "mentioned";
+      const h = found.get(x.jira);
+      if (h) x.match = h;
+    }
+    return undefined;
+  };
+  return (await mention(out.sideA.commits, out.sideB.commits, c.rb.tip, "B")) ?? (await mention(out.sideB.commits, out.sideA.commits, c.ra.tip, "A"));
+}
+
+const sideLog = (from: string, to: string, limit: number, skip: number) => ["log", "--no-merges", COMPARE_FORMAT, "-n", String(limit), "--skip", String(skip), `${from}..${to}`];
+
+/** Both directions of a branch pair (A not in B, B not in A; flat lists, newest first), one page per side (`offset`). Never throws: failures land in `error`. */
+export async function compareBranches(o: CompareOptions): Promise<CompareResult> {
+  const t0 = Date.now();
+  const commands: string[] = [];
+  const emptySide = (): CompareSide => ({ commits: [], offset: o.offset, hasMore: false });
+  const out: CompareResult = { a: o.a, b: o.b, aTip: "", bTip: "", onlyA: 0, onlyB: 0, sideA: emptySide(), sideB: emptySide(), commands, ms: 0 };
+  const cancelled = () => o.isCancelled?.() ?? false;
+  const fail = (e: string): CompareResult => ({ ...out, error: e, ms: Date.now() - t0 });
+  const stderrOf = (g: GitOut) => g.stderr.trim() || `git exited with ${g.code}`;
+  try {
+    const run = new Run(o.path);
+    o.onProgress?.("Reading branches...");
+    const { refs, error } = await listCompareRefs(run);
+    if (error) return fail(error);
+    const ra = refs.find((r) => r.label === o.a);
+    const rb = refs.find((r) => r.label === o.b);
+    if (!ra || !rb) return fail(`Ref '${!ra ? o.a : o.b}' not found in this repo`);
+    out.aTip = ra.tip;
+    out.bTip = rb.tip;
+
+    const cnt = ["rev-list", "--left-right", "--count", "--no-merges", `${rb.tip}...${ra.tip}`];
+    commands.push(cmdText(cnt));
+    o.onProgress?.("Counting commits...");
+    const c = await run.git("compare-count", cnt);
+    if (c.code !== 0) return fail(stderrOf(c));
+    const [left, right] = c.stdout.trim().split(/\s+/).map(Number);
+    out.onlyB = left || 0;
+    out.onlyA = right || 0;
+    if (cancelled()) return { ...out, ms: Date.now() - t0 };
+
+    for (const [side, from, to, total] of [["sideA", rb, ra, out.onlyA], ["sideB", ra, rb, out.onlyB]] as const) {
+      const lg = sideLog(from.tip, to.tip, o.limit, o.offset);
+      commands.push(cmdText(lg));
+      o.onProgress?.("Listing commits...");
+      const l = await run.git("compare-log", lg);
+      if (l.code !== 0) return fail(stderrOf(l));
+      const commits = parseCompareCommits(l.stdout, o.excludePrefixes);
+      out[side] = { commits, offset: o.offset, hasMore: o.offset + commits.length < total };
+      if (cancelled()) return { ...out, ms: Date.now() - t0 };
+    }
+    const err = await markCompare({ run, ra, rb, lookbackDays: o.lookbackDays, out, commands, isCancelled: o.isCancelled, onProgress: o.onProgress }, new Set([...out.sideA.commits, ...out.sideB.commits]));
+    if (err) return fail(err);
+    return { ...out, ms: Date.now() - t0 };
+  } catch (e) {
+    return fail(isGitBlocked(e) ? e.message : e instanceof Error ? e.message : String(e));
+  }
+}
+
+/** The next page of one side appended to a copy of `result`; marks of that side are computed and the other side's matches updated. Never throws: failures land in `error` (the page is then not appended). */
+export async function loadMoreCompare(o: CompareMoreOptions): Promise<CompareResult> {
+  const t0 = Date.now();
+  const commands: string[] = [];
+  const prev = o.result;
+  const done = (r: CompareResult): CompareResult => ({ ...r, commands: [...prev.commands, ...commands], ms: prev.ms + Date.now() - t0 });
+  const fail = (e: string): CompareResult => ({ ...prev, error: e, commands: [...prev.commands, ...commands], ms: prev.ms + Date.now() - t0 });
+  try {
+    const run = new Run(o.path);
+    const ra = { tip: prev.aTip };
+    const rb = { tip: prev.bTip };
+    const key = o.side === "a" ? "sideA" : "sideB";
+    const cur = prev[key];
+    const total = o.side === "a" ? prev.onlyA : prev.onlyB;
+    const [from, to] = o.side === "a" ? [rb, ra] : [ra, rb];
+    const skip = cur.offset + cur.commits.length;
+    const lg = sideLog(from.tip, to.tip, o.limit, skip);
+    commands.push(cmdText(lg));
+    o.onProgress?.("Listing commits...");
+    const l = await run.git("compare-log", lg);
+    if (l.code !== 0) return fail(l.stderr.trim() || `git exited with ${l.code}`);
+    const added = parseCompareCommits(l.stdout, o.excludePrefixes);
+    const out: CompareResult = {
+      ...prev,
+      error: undefined,
+      sideA: { ...prev.sideA, commits: prev.sideA.commits.map((x) => ({ ...x })) },
+      sideB: { ...prev.sideB, commits: prev.sideB.commits.map((x) => ({ ...x })) },
+    };
+    out[key] = { offset: cur.offset, commits: [...out[key].commits, ...added], hasMore: skip + added.length < total };
+    if (o.isCancelled?.()) return done(out);
+    const err = await markCompare({ run, ra, rb, lookbackDays: o.lookbackDays, out, commands, isCancelled: o.isCancelled, onProgress: o.onProgress }, new Set(added));
+    if (err) return fail(err);
+    return done(out);
+  } catch (e) {
+    return fail(isGitBlocked(e) ? e.message : e instanceof Error ? e.message : String(e));
+  }
+}
+
+/** The compare result as Markdown: "Only in A" and "Only in B" (excluded commits left out unless `showExcluded`). */
+export function compareToMarkdown(r: CompareResult, showExcluded = false): string {
+  const cell = (x: string) => x.replace(/\|/g, "\\|");
+  const lines = [`## Compare: ${r.a} vs ${r.b}`, ""];
+  if (r.error) return [...lines, `Error: ${r.error}`, ""].join("\n");
+  for (const [title, name, other, total, side] of [["Only in A", r.a, r.b, r.onlyA, r.sideA], ["Only in B", r.b, r.a, r.onlyB, r.sideB]] as const) {
+    const list = side.commits.filter((x) => showExcluded || !x.excluded);
+    lines.push(`### ${title}`, "", `${name} has ${total} commit${total === 1 ? "" : "s"} not in ${other}. Showing ${list.length} of ${side.commits.length} loaded.`, "");
+    if (list.length === 0) continue;
+    lines.push("| Hash | Date | Author | Status | Jira | Subject |", "| --- | --- | --- | --- | --- | --- |");
+    for (const x of list) {
+      const date = x.date ? new Date(x.date * 1000).toISOString().slice(0, 10) : "";
+      lines.push(`| ${[x.short, date, cell(x.author), x.state + (x.excluded ? " (excluded)" : ""), x.jira ?? "", cell(x.subject)].join(" | ")} |`);
     }
     lines.push("");
   }

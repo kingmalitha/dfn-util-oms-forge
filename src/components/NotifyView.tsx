@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { focusMainWindow, NOTIFY_EVENT, type NotifyKind, type NotifyPayload } from "@/lib/notifyWindow";
 import { cn } from "@/lib/utils";
+import { resolveTheme, useTheme } from "@/lib/theme";
 
 const AUTO_DISMISS_MS = 8000;
 const KINDS: NotifyKind[] = ["passed", "failed", "cancelled", "neutral", "attention"];
@@ -24,6 +25,7 @@ function fromUrl(): NotifyPayload {
 
 /** The themed notification popup, shown in its own small window (`?view=notify`). */
 export function NotifyView() {
+  const theme = useTheme();
   const [p, setP] = useState<NotifyPayload>(fromUrl);
   const [tick, setTick] = useState(0);
   const hover = useRef(false);
@@ -85,7 +87,7 @@ export function NotifyView() {
       }}
     >
       <span className={cn("absolute inset-y-0 left-0 w-1", BAR[p.kind])} />
-      <img src="/oms-forge-logo-dark.svg" alt="" className="size-8 shrink-0 object-contain" />
+      <img src={resolveTheme(theme) === "light" ? "/oms-forge-logo.svg" : "/oms-forge-logo-dark.svg"} alt="" className="size-8 shrink-0 object-contain" />
       <div className="min-w-0">
         <div className="field-label">OMS Forge</div>
         <div className="mt-1 line-clamp-2 text-sm leading-snug break-words">{p.body}</div>

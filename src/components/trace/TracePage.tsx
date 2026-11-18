@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ComparePanel } from "@/components/trace/ComparePanel";
 import { TraceOptionsPopover } from "@/components/trace/TraceOptionsPopover";
 import { BranchPicker } from "@/components/trace/BranchPicker";
 import { ResultPanel } from "@/components/trace/ResultPanel";
@@ -25,6 +27,11 @@ interface TierData {
 /** Is change X in branch Y? Searches the three tier repos of the active workspace, each against its own branches; cherry-picks count. */
 export function TracePage({ settings }: { settings: Settings }) {
   const profile = getActiveProfile(settings);
+  // The open tab survives a reload (sessionStorage), like the page itself.
+  const [mode, setMode] = useState<"trace" | "compare">(() => (sessionStorage.getItem("omsforge.traceTab") === "compare" ? "compare" : "trace"));
+  useEffect(() => {
+    sessionStorage.setItem("omsforge.traceTab", mode);
+  }, [mode]);
   const [query, setQuery] = useState("");
   const [since, setSince] = useState("");
   const [busy, setBusy] = useState(false);
@@ -177,11 +184,44 @@ export function TracePage({ settings }: { settings: Settings }) {
 
   return (
     <div className="flex flex-col gap-4">
+      <Tabs value={mode} onValueChange={(v) => setMode(v as "trace" | "compare")}>
+        <TabsList>
+          <TabsTrigger value="trace">Trace</TabsTrigger>
+          <TabsTrigger value="compare">Compare</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      <div className={cn(mode !== "compare" && "hidden")}>
+        <ComparePanel settings={settings} options={options} onOptionsChange={changeOptions} />
+      </div>
+      <div className={cn("flex flex-col gap-4", mode !== "trace" && "hidden")}>
       <section aria-label="Trace" className="bg-card flex flex-col border">
-        <PanelHeader title="Trace">
+        <PanelHeader
+          title="Trace"
+          actions={
+            <div className="flex items-center gap-2">
+              <Hint label={fetchBlocked ? blockHint : "Fetch origin in every tier with a folder"} wrap>
+                <Button variant="outline" disabled={fetchBlocked || busy || fetching.length > 0 || withPath.length === 0} onClick={() => setConfirm(withPath)}>
+                  <CloudDownload /> Fetch all
+                </Button>
+              </Hint>
+              {busy ? (
+                <Button onClick={() => (cancelled.current = true)}>
+                  <Square /> Stop
+                </Button>
+              ) : (
+                <Hint label={blockedReason} wrap>
+                  <Button disabled={!canRun} onClick={() => void start()}>
+                    <Search /> Trace
+                  </Button>
+                </Hint>
+              )}
+              <TraceOptionsPopover options={options} onChange={changeOptions} disabled={busy} />
+            </div>
+          }
+        >
           {detected && detected.value && <span className="text-muted-foreground text-xs tracking-wider uppercase">{KIND_LABEL[detected.kind]}</span>}
         </PanelHeader>
-        <div className="grid grid-cols-1 items-end gap-3 px-5 py-4 md:grid-cols-[minmax(0,1fr)_11rem_auto]">
+        <div className="grid grid-cols-1 items-end gap-3 border-b px-5 py-4 md:grid-cols-[minmax(0,1fr)_11rem]">
           <label className="flex min-w-0 flex-col gap-1.5">
             <span className="field-label">Change</span>
             <Input
@@ -198,40 +238,13 @@ export function TracePage({ settings }: { settings: Settings }) {
             <span className="field-label">Since</span>
             <Input variant="box" type="date" value={since} onChange={(e) => setSince(e.target.value)} className="text-xs" aria-label="Only commits since" disabled={detected?.kind === "hash"} />
           </label>
-          {busy ? (
-            <Button onClick={() => (cancelled.current = true)}>
-              <Square /> Stop
-            </Button>
-          ) : (
-            <div className="flex items-center gap-2">
-              <Hint label={blockedReason} wrap>
-                <Button disabled={!canRun} onClick={() => void start()}>
-                  <Search /> Trace
-                </Button>
-              </Hint>
-              <TraceOptionsPopover options={options} onChange={changeOptions} />
-            </div>
-          )}
         </div>
-        {busy && <div className="text-muted-foreground truncate border-t px-5 py-2 font-mono text-xs">{progress}</div>}
+        {busy && <div className="text-muted-foreground truncate border-b px-5 py-2 font-mono text-xs">{progress}</div>}
         {error && (
-          <div role="alert" className="text-danger border-t px-5 py-2 text-sm">
+          <div role="alert" className="text-danger border-b px-5 py-2 text-sm">
             {error}
           </div>
         )}
-      </section>
-
-      <section aria-label="Repositories and branches" className="bg-card flex flex-col border">
-        <PanelHeader
-          title="Repositories & branches"
-          actions={
-            <Hint label={fetchBlocked ? blockHint : "Fetch origin in every tier with a folder"} wrap>
-              <Button size="sm" variant="outline" disabled={fetchBlocked || busy || fetching.length > 0 || withPath.length === 0} onClick={() => setConfirm(withPath)}>
-                <CloudDownload /> Fetch all
-              </Button>
-            </Hint>
-          }
-        />
         <div className="flex flex-col">
           {TIER_KEYS.map((k) => {
             const path = profile.tiers[k].path;
@@ -242,16 +255,16 @@ export function TracePage({ settings }: { settings: Settings }) {
             const isFetching = fetching.includes(k);
             return (
               <div key={k} className="border-b last:border-b-0">
-                <div className={cn("grid min-h-10 grid-cols-[1.25rem_4.5rem_minmax(5rem,11rem)_minmax(0,1fr)_auto_auto_auto] items-center gap-3 px-5 py-1 text-xs", !on && "opacity-60")}>
+                <div className={cn("grid min-h-10 grid-cols-[1.25rem_4.5rem_minmax(5rem,11rem)_minmax(0,1fr)_auto_auto_auto] items-center gap-3 px-5 py-1 text-xs")}>
                   <input type="checkbox" className="accent-foreground size-3.5" checked={on} disabled={!path || busy} aria-label={`Include ${tierRole(k)}`} onChange={(e) => patch(k, { enabled: e.target.checked })} />
                   <span className="field-label">{tierRole(k)}</span>
                   <Hint label={path || "No folder set"}>
-                    <span className="text-muted-foreground min-w-0 truncate font-mono text-[11px]">{tierLabel(profile, k)}</span>
+                    <span className="text-muted-foreground min-w-0 truncate font-mono text-meta">{tierLabel(profile, k)}</span>
                   </Hint>
                   {path ? <BranchPicker options={d?.options ?? []} current={d?.current ?? ""} selected={s.branches} onChange={(b) => patch(k, { branches: b, custom: true })} loading={loading} disabled={!on} /> : <span />}
                   {path && age ? (
                     <Hint label="Time of the last git fetch. Remote branches show the state of that fetch.">
-                      <span className={cn("flex shrink-0 items-center gap-1 text-[11px] whitespace-nowrap tabular-nums", age.stale ? "text-warning" : "text-muted-foreground")}>
+                      <span className={cn("flex shrink-0 items-center gap-1 text-meta whitespace-nowrap tabular-nums", age.stale ? "text-warning" : "text-muted-foreground")}>
                         {age.stale && <AlertTriangle className="size-3" />}
                         {age.text}
                       </span>
@@ -261,7 +274,7 @@ export function TracePage({ settings }: { settings: Settings }) {
                   )}
                   <Hint label={fetchBlocked ? blockHint : `Fetch origin (${tierRole(k)})`} wrap>
                     <Button size="icon" variant="outline" aria-label={`Fetch ${tierRole(k)}`} disabled={!path || fetchBlocked || busy || fetching.length > 0} onClick={() => setConfirm([k])}>
-                      <CloudDownload className={cn(isFetching && "animate-pulse")} />
+                      <CloudDownload className={cn(isFetching && "animate-pulse motion-reduce:animate-none")} />
                     </Button>
                   </Hint>
                   <Hint label="Reset to the default: current branch, development* and the newest hotfix" wrap>
@@ -313,6 +326,7 @@ export function TracePage({ settings }: { settings: Settings }) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      </div>
     </div>
   );
 }

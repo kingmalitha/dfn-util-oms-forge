@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { readTextFile } from "@tauri-apps/plugin-fs";
-import { Play } from "lucide-react";
+import { Play, Square } from "lucide-react";
+import { Stepper } from "@/components/Stepper";
+import { cn } from "@/lib/utils";
+import { formatDuration } from "@/lib/duration";
 import { LogViewer } from "@/components/LogViewer";
 import { SlowestTests, TestModuleBars, TestTierBars } from "@/components/TestCharts";
 import { TestDigest, type TestFilter } from "@/components/TestDigest";
@@ -37,6 +40,23 @@ interface Props {
   ide?: IdeConfig;
   /** "Re-run failed" bar and its result, shown above the failed tests. */
   rerun?: ReactNode;
+  /** "Re-run failed" bar, shown above the pickers (false when nothing failed). */
+  rerunBar?: ReactNode;
+  /** 0 = SELECT, 1 = OUTPUT, 2 = RESULTS. */
+  step: number;
+  onStep: (i: number) => void;
+  runningTier?: TierKey;
+  /** Epoch ms, ticks while a run is live. */
+  now: number;
+  /** Asks to stop the run (opens the app's confirm dialog). */
+  onStop: () => void;
+  failedCount: number;
+  /** The latest run has a result to show. */
+  hasResult: boolean;
+  passed: boolean;
+  /** Failed-test filter (tier or module), shared with the Build result so "View in Tests" keeps it. */
+  filter?: TestFilter;
+  onFilter: (f: TestFilter | undefined) => void;
 }
 
 /** Modules of a tier, read from its root pom.xml once a tier folder is set. */
@@ -293,43 +313,87 @@ function TestClassesPanel({ tierKeys, tierLabels, tierPaths, onRunTest, busy }: 
   );
 }
 
-/** Tests page: failed tests of the latest run, run-a-test form, class browser and the shared live log. */
-export function TestsPage({ store, tiers, tierKeys, tierLabels, tierPaths, modeArgs, offline, tierExtraArgs, onRunTest, busy, ide, rerun }: Props) {
-  const [filter, setFilter] = useState<TestFilter | undefined>();
+/** Tests page in three steps: SELECT (pick tests), OUTPUT (live log), RESULTS (failures and charts). */
+export function TestsPage({ store, tiers, tierKeys, tierLabels, tierPaths, modeArgs, offline, tierExtraArgs, onRunTest, busy, ide, rerun, rerunBar, step, onStep, runningTier, now, onStop, failedCount, hasResult, passed, filter, onFilter: setFilter }: Props) {
+  const startedAt = runningTier ? tiers[runningTier]?.startedAt : undefined;
   return (
     <>
-      <TestTierBars tiers={tiers} tierKeys={tierKeys} tierLabels={tierLabels} tierPaths={tierPaths} onFilter={setFilter} />
-      <TestModuleBars tiers={tiers} tierKeys={tierKeys} tierLabels={tierLabels} onFilter={setFilter} />
-      <SlowestTests tiers={tiers} tierKeys={tierKeys} tierLabels={tierLabels} />
-      <section aria-label="Failed tests panel" className="bg-card flex shrink-0 flex-col border">
-        <PanelHeader title="Failed tests" />
-        <div className="flex flex-col gap-3 p-5">
-          {rerun}
-          <TestDigest
-            tiers={tiers}
-            tierKeys={tierKeys}
-            tierLabels={tierLabels}
-            tierPaths={tierPaths}
-            modeArgs={modeArgs}
-            offline={offline}
-            tierExtraArgs={tierExtraArgs}
-            onRunTest={onRunTest}
-            busy={busy}
-            ide={ide}
-            emptyText="No failed tests in the latest run."
-            filter={filter}
-            onClearFilter={() => setFilter(undefined)}
-            className="max-h-72 border-0 p-0"
-          />
+      <Stepper
+        label="Test steps"
+        steps={[
+          { label: "SELECT", enabled: true },
+          { label: "OUTPUT", enabled: true, dot: busy ? "bg-foreground animate-pulse" : undefined },
+          {
+            label: "RESULTS",
+            enabled: true,
+            dot: hasResult ? (passed ? "bg-success" : "bg-danger") : undefined,
+            badge: failedCount > 0 ? `${failedCount} failed` : undefined,
+          },
+        ]}
+        step={step}
+        onStep={onStep}
+        reached={2}
+      />
+
+      {step === 0 && (
+        <>
+          {rerunBar}
+          <div className="grid shrink-0 grid-cols-1 gap-4 min-[960px]:grid-cols-2">
+            <RunTestPanel tierKeys={tierKeys} tierLabels={tierLabels} tierPaths={tierPaths} onRunTest={onRunTest} busy={busy} />
+            <TestClassesPanel tierKeys={tierKeys} tierLabels={tierLabels} tierPaths={tierPaths} onRunTest={onRunTest} busy={busy} />
+          </div>
+        </>
+      )}
+
+      {/* Kept mounted and hidden when another step is open, so the log keeps its state. */}
+      <div className={cn("min-h-72 flex-1 flex-col gap-2", step === 1 ? "flex" : "hidden")}>
+        {busy && (
+          <div className="bg-card flex shrink-0 items-center gap-3 border px-4 py-2 text-xs">
+            <span className="bg-foreground size-2 shrink-0 animate-pulse rounded-full" aria-hidden />
+            <span className="field-label">{runningTier ? tierLabels[runningTier] : "Starting"}</span>
+            {startedAt !== undefined && <span className="text-muted-foreground tabular-nums">{formatDuration(Math.max(0, now - startedAt))}</span>}
+            <Button size="sm" variant="destructive" className="ml-auto" onClick={onStop}>
+              <Square className="fill-current" /> Stop
+            </Button>
+          </div>
+        )}
+        <div className="flex min-h-0 flex-1 flex-col">
+          <LogViewer store={store} tierKeys={tierKeys} tierLabels={tierLabels} emptyText="Test output appears here once you run a test." />
         </div>
-      </section>
-      <div className="grid shrink-0 grid-cols-1 gap-4 min-[960px]:grid-cols-2">
-        <RunTestPanel tierKeys={tierKeys} tierLabels={tierLabels} tierPaths={tierPaths} onRunTest={onRunTest} busy={busy} />
-        <TestClassesPanel tierKeys={tierKeys} tierLabels={tierLabels} tierPaths={tierPaths} onRunTest={onRunTest} busy={busy} />
       </div>
-      <div className="flex min-h-72 flex-1 flex-col">
-        <LogViewer store={store} tierKeys={tierKeys} tierLabels={tierLabels} emptyText="Test output appears here once you run a test." />
-      </div>
+
+      {step === 2 &&
+        (hasResult ? (
+          <>
+            <section aria-label="Failed tests panel" className="bg-card flex shrink-0 flex-col border">
+              <PanelHeader title="Failed tests" />
+              <div className="flex flex-col gap-3 p-5">
+                {rerun}
+                <TestDigest
+                  tiers={tiers}
+                  tierKeys={tierKeys}
+                  tierLabels={tierLabels}
+                  tierPaths={tierPaths}
+                  modeArgs={modeArgs}
+                  offline={offline}
+                  tierExtraArgs={tierExtraArgs}
+                  onRunTest={onRunTest}
+                  busy={busy}
+                  ide={ide}
+                  emptyText="No failed tests in the latest run."
+                  filter={filter}
+                  onClearFilter={() => setFilter(undefined)}
+                  className="max-h-72 border-0 p-0"
+                />
+              </div>
+            </section>
+            <TestTierBars tiers={tiers} tierKeys={tierKeys} tierLabels={tierLabels} tierPaths={tierPaths} onFilter={setFilter} />
+            <TestModuleBars tiers={tiers} tierKeys={tierKeys} tierLabels={tierLabels} onFilter={setFilter} />
+            <SlowestTests tiers={tiers} tierKeys={tierKeys} tierLabels={tierLabels} />
+          </>
+        ) : (
+          <div className="bg-card text-muted-foreground border px-5 py-8 text-center text-sm">No test run yet. Run a test to see results.</div>
+        ))}
     </>
   );
 }

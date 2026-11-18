@@ -4,6 +4,7 @@ import { ChevronDown } from "lucide-react";
 import { Hint } from "@/components/Hint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { RefList, type RefGroupData, type RefItem } from "@/components/trace/RefList";
 import { commonPrefix, groupBranches, shortBranchName, type BranchOption } from "@/lib/trace";
 
 interface Props {
@@ -35,13 +36,35 @@ export function BranchPicker({ options, current, selected, onChange, loading, di
   const sel = new Set(selected);
   const toggle = (n: string) => onChange(sel.has(n) ? selected.filter((x) => x !== n) : [...selected, n]);
 
-  const row = (n: string, o?: BranchOption) => (
-    <label key={n} className="hover:bg-accent flex cursor-pointer items-center gap-2 border-b px-3 py-1.5 text-xs last:border-b-0">
-      <input type="checkbox" className="accent-foreground size-3.5 shrink-0" checked={sel.has(n)} onChange={() => toggle(n)} />
-      <span className="min-w-0 flex-1 truncate font-mono">{n}</span>
-      {o && <span className="text-muted-foreground shrink-0 font-mono text-[10px] tracking-wider">{tag(o)}</span>}
-    </label>
-  );
+  const item = (n: string, o?: BranchOption): RefItem => ({
+    key: n,
+    label: n,
+    selected: sel.has(n),
+    onSelect: () => toggle(n),
+    meta: o && <span className="text-muted-foreground text-2xs shrink-0 font-mono tracking-wider">{tag(o)}</span>,
+  });
+  const listGroups: RefGroupData[] = [
+    ...(selected.length > 0
+      ? [
+          {
+            id: "selected",
+            label: "Selected",
+            count: selected.length,
+            items: selected.slice(0, PAGE).map((n) => item(n, options.find((o) => o.name === n))),
+            headerAction: (
+              <button type="button" onClick={() => onChange([])} className="focus-ring text-muted-foreground hover:text-foreground tracking-wider uppercase underline-offset-4 hover:underline">
+                Clear
+              </button>
+            ),
+            footer: selected.length > PAGE ? <div className="text-muted-foreground border-b px-3 py-1.5 text-xs">and {selected.length - PAGE} more</div> : undefined,
+          },
+        ]
+      : []),
+    ...groups.map((g) => {
+      const shown = more[g.id] ?? PAGE;
+      return { id: g.id, label: g.label, count: g.items.length, items: g.items.slice(0, shown).map((o) => item(o.name, o)), left: g.items.length - shown };
+    }),
+  ];
 
   const summary = disabled ? (
     <span className="text-muted-foreground italic">Tier off</span>
@@ -50,7 +73,7 @@ export function BranchPicker({ options, current, selected, onChange, loading, di
   ) : (
     <>
       <span className="min-w-0 truncate font-mono">{shortBranchName(selected[0], prefix)}</span>
-      {selected.length > 1 && <span className="text-muted-foreground shrink-0 font-mono text-[10px]">+{selected.length - 1}</span>}
+      {selected.length > 1 && <span className="text-muted-foreground shrink-0 font-mono text-2xs">+{selected.length - 1}</span>}
     </>
   );
 
@@ -74,39 +97,9 @@ export function BranchPicker({ options, current, selected, onChange, loading, di
         <PopoverPrimitive.Trigger asChild>{trigger}</PopoverPrimitive.Trigger>
       </Hint>
       <PopoverPrimitive.Portal>
-        <PopoverPrimitive.Content align="start" sideOffset={4} className="bg-popover text-popover-foreground z-50 flex w-[34rem] max-w-[90vw] flex-col gap-2 border p-3 shadow-none outline-none">
+        <PopoverPrimitive.Content align="start" sideOffset={4} className="bg-popover text-popover-foreground z-50 flex w-[34rem] max-w-[90vw] flex-col gap-2 popover-motion border p-3 shadow-none outline-none">
           <Input variant="box" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${options.length} branches`} aria-label="Search branches" className="text-xs" />
-          <div className="max-h-80 overflow-y-auto border" role="listbox" aria-multiselectable="true" aria-label="Branches">
-            {selected.length > 0 && (
-              <div>
-                <div className="field-label bg-surface-input sticky top-0 z-10 flex items-center justify-between border-b px-3 py-1">
-                  <span>Selected ({selected.length})</span>
-                  <button type="button" onClick={() => onChange([])} className="text-muted-foreground hover:text-foreground tracking-wider uppercase underline-offset-4 outline-none hover:underline focus-visible:underline">
-                    Clear
-                  </button>
-                </div>
-                {selected.slice(0, PAGE).map((n) => row(n, options.find((o) => o.name === n)))}
-                {selected.length > PAGE && <div className="text-muted-foreground border-b px-3 py-1.5 text-xs">and {selected.length - PAGE} more</div>}
-              </div>
-            )}
-            {groups.length === 0 && <div className="text-muted-foreground px-3 py-4 text-xs">{loading ? "Loading..." : "No branches."}</div>}
-            {groups.map((g) => {
-              const shown = more[g.id] ?? PAGE;
-              return (
-                <div key={g.id}>
-                  <div className="field-label bg-surface-input sticky top-0 z-10 border-b px-3 py-1">
-                    {g.label} ({g.items.length})
-                  </div>
-                  {g.items.slice(0, shown).map((o) => row(o.name, o))}
-                  {g.items.length > shown && (
-                    <button type="button" onClick={() => setMore((m) => ({ ...m, [g.id]: shown + PAGE }))} className="text-muted-foreground hover:text-foreground hover:bg-accent w-full border-b px-3 py-1.5 text-left text-xs outline-none">
-                      Show more ({g.items.length - shown} left; search finds all)
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          <RefList groups={listGroups} multi ariaLabel="Branches" empty={loading ? "Loading..." : "No branches."} showEmpty={groups.length === 0} onMore={(id) => setMore((m) => ({ ...m, [id]: (m[id] ?? PAGE) + PAGE }))} />
         </PopoverPrimitive.Content>
       </PopoverPrimitive.Portal>
     </PopoverPrimitive.Root>

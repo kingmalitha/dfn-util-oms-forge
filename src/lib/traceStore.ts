@@ -60,13 +60,49 @@ export async function saveSelections(profileId: string, sel: TraceSelections): P
   }
 }
 
+export interface CompareSelection {
+  /** Ref labels (for example "development" or "origin/development"). */
+  a?: string;
+  b?: string;
+  enabled: boolean;
+}
+
+export type CompareSelections = Partial<Record<TierKey, CompareSelection>>;
+
+/** Compare picks live under their own key per workspace, so saving the Trace selections never overwrites them. */
+const compareKey = (profileId: string) => `__compare:${profileId}`;
+
+/** The stored Compare picks of one workspace (only well-formed tiers; older files have none). */
+export async function loadCompareSelections(profileId: string): Promise<CompareSelections> {
+  const mine = (await readAll())[compareKey(profileId)] as unknown as Partial<Record<TierKey, Partial<CompareSelection>>> | undefined;
+  const out: CompareSelections = {};
+  for (const k of TIER_KEYS) {
+    const t = mine?.[k];
+    if (t && typeof t === "object") out[k] = { enabled: t.enabled !== false, a: typeof t.a === "string" ? t.a : undefined, b: typeof t.b === "string" ? t.b : undefined };
+  }
+  return out;
+}
+
+export async function saveCompareSelections(profileId: string, sel: CompareSelections): Promise<void> {
+  try {
+    const all = (await readAll()) as Record<string, unknown>;
+    all[compareKey(profileId)] = sel;
+    await mkdir(await appDataDir(), { recursive: true }).catch(() => undefined);
+    await writeTextFile(await filePath(), JSON.stringify(all, null, 2));
+  } catch {
+    // Memory is a convenience.
+  }
+}
+
 /** The global Trace options; missing or malformed fields take the defaults. */
 export async function loadOptions(): Promise<TraceOpts> {
   const raw = (await readAll())[OPTIONS_KEY] as unknown as Partial<TraceOpts> | undefined;
   const d = DEFAULT_TRACE_OPTS;
   const bool = (v: unknown, def: boolean) => (typeof v === "boolean" ? v : def);
   const lim = typeof raw?.cherryAllLimit === "number" && Number.isFinite(raw.cherryAllLimit) ? Math.min(100, Math.max(5, Math.round(raw.cherryAllLimit))) : d.cherryAllLimit;
-  return { cherrySelected: bool(raw?.cherrySelected, d.cherrySelected), cherryAll: bool(raw?.cherryAll, d.cherryAll), cherryAllLimit: lim, mention: bool(raw?.mention, d.mention),
+  const cmp = typeof raw?.compareLimit === "number" && Number.isFinite(raw.compareLimit) ? Math.min(500, Math.max(10, Math.round(raw.compareLimit))) : d.compareLimit;
+  const look = typeof raw?.compareLookbackDays === "number" && Number.isFinite(raw.compareLookbackDays) ? Math.min(3650, Math.max(30, Math.round(raw.compareLookbackDays))) : d.compareLookbackDays;
+  return { cherrySelected: bool(raw?.cherrySelected, d.cherrySelected), cherryAll: bool(raw?.cherryAll, d.cherryAll), cherryAllLimit: lim, mention: bool(raw?.mention, d.mention), compareLimit: cmp, compareLookbackDays: look,
     skipOlder: bool(raw?.skipOlder, d.skipOlder),
     excludePrefixes: Array.isArray(raw?.excludePrefixes) ? raw.excludePrefixes.filter((x): x is string => typeof x === "string" && x.trim() !== "").map((x) => x.trim()) : [...d.excludePrefixes],
   };

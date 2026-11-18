@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "gradient-text",
+        "value": "*",
+        "files": [
+          "src/index.css"
+        ],
+        "createdAt": "2026-11-18T05:15:09.400Z",
+        "reason": "assistant triage: .shimmer is a pre-existing running-state loading sweep on the Trace title with a reduced-motion plain-text fallback (.shimmer-none), not decorative gradient text"
+      }
+    ]
+  }
+}
