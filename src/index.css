@@ -368,3 +368,22 @@
     animation: none !important;
   }
 }
+
+/* Upload bar with no known percentage: a block sliding across; still for reduced motion. */
+@keyframes upload-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+.upload-indeterminate {
+  animation: upload-slide 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .upload-indeterminate {
+    animation: none;
+    transform: none;
+  }
+}

@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { TIER_KEYS, tierRole } from "@/lib/settings";
-import { Field, ModulePicker, Overridable, SectionHead, ThreadsField, mavenOptsSuggestions, type SettingsGroupDef } from "./shared";
+import { TIER_KEYS } from "@/lib/settings";
+import { Field, SectionHead, ThreadsField, mavenOptsSuggestions, type SettingsGroupDef } from "./shared";
 
 export const performanceGroup: SettingsGroupDef = {
   id: "performance",
@@ -70,35 +70,6 @@ export const performanceGroup: SettingsGroupDef = {
           </div>
         </>
       ),
-    },
-    {
-      id: "skip",
-      label: "Skip modules",
-      render: ({ draft, rec }) => {
-        // The defaults scope has no folders: list the modules of the active workspace.
-        const source = rec ?? draft.profiles.find((p) => p.id === draft.activeProfileId) ?? draft.profiles[0];
-        return (
-          <>
-            <SectionHead
-              title="Skip modules"
-            />
-            <div className="bg-card space-y-4 border p-5">
-              <h3 className="panel-title">{rec ? rec.name || "(unnamed)" : "Defaults"}: per tier</h3>
-              {!rec && <div className="text-muted-foreground text-xs">Modules are listed from the folders of {source.name || "(unnamed)"}.</div>}
-              {TIER_KEYS.map((k) => (
-                <Overridable<string[]>
-                  key={k}
-                  path={`tiers.${k}.skipModules`}
-                  label={`${tierRole(k)} skip modules`}
-                  hint="Left out with -pl !A,!B when Skip packaging is on (run screen). No EAR/WAR is produced then, so not for deploy builds."
-                >
-                  {(v, set) => <ModulePicker path={source.tiers[k].path} selected={v} onChange={set} />}
-                </Overridable>
-              ))}
-            </div>
-          </>
-        );
-      },
     },
   ],
 };

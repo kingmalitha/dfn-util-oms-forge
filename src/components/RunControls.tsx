@@ -28,10 +28,8 @@ interface Props {
   onSelection: (s: TierSelection) => void;
   continueOnFailure: boolean;
   onContinueOnFailure: (v: boolean) => void;
-  skipPackaging: boolean;
-  onSkipPackaging: (v: boolean) => void;
-  /** Configured skip modules per tier (what the switch leaves out). */
-  skipModules: Record<TierKey, string[]>;
+  /** "Upload after success" switch; undefined hides it (WinSCP off or no upload targets). */
+  uploadAfter?: { checked: boolean; onChange: (v: boolean) => void };
   /** Tier folders, for the module pickers. */
   tierPaths: Record<TierKey, string>;
   /** Modules picked per tier (empty: the whole tier). */
@@ -52,7 +50,6 @@ interface Props {
 
 export function RunControls(p: Props) {
   const [confirmStop, setConfirmStop] = useState(false);
-  const skipTotal = p.selectedTiers.reduce((n, k) => n + p.skipModules[k].length, 0);
   const picked = p.selectedTiers.some((k) => (p.moduleSel[k] ?? []).length > 0);
   const modulesSummary = picked
     ? p.selectedTiers
@@ -158,20 +155,14 @@ export function RunControls(p: Props) {
         <span className="field-label">Continue after a failed tier</span>
       </label>
 
-      <Hint
-        label={
-          skipTotal === 0
-            ? "No skip modules are set for the selected tiers (Settings > Performance)"
-            : "Leaves out: " + p.selectedTiers.map((k) => `${k.toUpperCase()}: ${p.skipModules[k].join(", ") || "-"}`).join(" | ")
-        }
-      >
-        <label className="flex items-center gap-2 self-end pb-1 text-sm">
-          <Switch checked={p.skipPackaging} disabled={p.running || skipTotal === 0} onCheckedChange={p.onSkipPackaging} />
-          <span className="field-label">Skip packaging</span>
-          {p.skipPackaging && <span className="text-warning text-xs">No EAR/WAR is produced: not for deploy builds</span>}
-          {p.skipPackaging && picked && <span className="text-muted-foreground text-xs">(not applied to tiers with picked modules)</span>}
-        </label>
-      </Hint>
+      {p.uploadAfter && (
+        <Hint label="Uploads the EAR to the ticked servers when the build passes.">
+          <label className="flex items-center gap-2 self-end pb-1 text-sm">
+            <Switch checked={p.uploadAfter.checked} onCheckedChange={p.uploadAfter.onChange} />
+            <span className="field-label">Upload after success</span>
+          </label>
+        </Hint>
+      )}
 
       <div className="ml-auto flex items-center gap-2 self-end">
         {p.running ? (

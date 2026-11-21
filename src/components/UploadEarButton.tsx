@@ -2,8 +2,8 @@ import { useState } from "react";
 import { Loader2, Upload } from "lucide-react";
 import { Hint } from "@/components/Hint";
 import { Button } from "@/components/ui/button";
-import { UploadDialog, type UploadFile } from "@/components/UploadDialog";
 import type { Profile, Settings } from "@/lib/settings";
+import { openUpload, type UploadFile } from "@/lib/uploadStore";
 import { isIntegrationEnabled } from "@/lib/settings";
 import { dispatchOpenApp } from "@/lib/uiBus";
 import type { UploadResult } from "@/lib/winscp";
@@ -27,11 +27,9 @@ interface Props {
   iconOnly?: boolean;
 }
 
-/** "Upload EAR" button: finds the EAR, then opens the upload dialog. Renders nothing while the WinSCP app is switched off. */
+/** "Upload EAR" button: finds the EAR, then opens the upload window. Renders nothing while the WinSCP app is switched off. */
 export function UploadEarButton({ settings, profile, resolve, onResults, onOpenApps, iconOnly }: Props) {
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState(false);
-  const [found, setFound] = useState<ResolvedEar>({});
   const [error, setError] = useState("");
   if (!isIntegrationEnabled(settings, "winscp")) return null;
 
@@ -44,8 +42,7 @@ export function UploadEarButton({ settings, profile, resolve, onResults, onOpenA
         setError(r.error ?? "No EAR was found.");
         return;
       }
-      setFound(r);
-      setOpen(true);
+      openUpload({ settings, profile, file: r.file, warning: r.warning, onResults, onOpenApps: onOpenApps ?? (() => dispatchOpenApp("winscp")) });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -67,9 +64,6 @@ export function UploadEarButton({ settings, profile, resolve, onResults, onOpenA
         </Button>
       )}
       {error && <span role="alert" className="text-danger min-w-0 text-xs break-words">{error}</span>}
-      {found.file && (
-        <UploadDialog open={open} onOpenChange={setOpen} settings={settings} profile={profile} file={found.file} warning={found.warning} onResults={onResults} onOpenApps={onOpenApps ?? (() => dispatchOpenApp("winscp"))} />
-      )}
     </span>
   );
 }

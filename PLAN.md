@@ -63,7 +63,7 @@ Core → Country → Custom. It has a modern UI and is brokerage-neutral: tier f
 - Icon sidebar with labels (`Sidebar.tsx`), Ctrl+1..9: **Build** (1), **Tests** (2), **History** (3), **Release** (4), **Notes** (5), **Artifacts** (6, label "ARTIFACT"),
   **Apps** (7), **Trace** (8), **Settings** (9, pinned at the bottom). Pages can be switched during a run. Ctrl+K opens the command palette.
 - One merged top bar: logo cell, WORKSPACE dropdown (disabled while running), JDK badge, palette button, window controls.
-- Build page: tier cards, run controls (mode, selection, modules, skip packaging), Smart build card, live log, "N failed tests · View in Tests" line.
+- Build page: tier cards, run controls (mode, selection, modules, upload after success), Smart build card, live log, "N failed tests · View in Tests" line.
 - Apps page: cards for JIRA, MCP and WinSCP (with enable toggles), Email (coming soon). Details are in docs/DONE.md.
 - The themed notification popup is a separate borderless window (`index.html?view=notify`).
 

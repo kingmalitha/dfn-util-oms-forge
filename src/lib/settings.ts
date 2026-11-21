@@ -191,6 +191,8 @@ export interface UploadConfig {
 /** WinSCP install: only the folder is stored (no credentials). */
 export interface WinscpConfig {
   folder: string;
+  /** Build page: upload the EAR by itself after a passed build. */
+  uploadAfterBuild: boolean;
 }
 
 export const DEFAULT_WINSCP_FOLDER = "C:\\Program Files (x86)\\WinSCP";
@@ -420,7 +422,7 @@ export const DEFAULT_SETTINGS: Settings = {
   git: { blocked: DEFAULT_GIT_BLOCKED, seen: GIT_ACTION_IDS },
   mcp: { enabled: false, port: 47821, autoApprove: false, serverPath: "" },
   integrations: { enabled: {} },
-  winscp: { folder: DEFAULT_WINSCP_FOLDER },
+  winscp: { folder: DEFAULT_WINSCP_FOLDER, uploadAfterBuild: false },
   // Replaced by detection (VS Code on PATH) the first time settings load without an ide value.
   ide: { kind: "none" },
 };
@@ -760,7 +762,7 @@ export function normalizeSettings(raw: StoredSettings | undefined): Settings {
     },
     // Migration: settings stored before the WinSCP upload get the usual install folder.
     // A folder without any backslash is the broken default of an early build ("C:Program Files (x86)WinSCP").
-    winscp: { folder: typeof raw.winscp?.folder === "string" && raw.winscp.folder.trim() && raw.winscp.folder.includes("\\") ? raw.winscp.folder : d.winscp.folder },
+    winscp: { folder: typeof raw.winscp?.folder === "string" && raw.winscp.folder.trim() && raw.winscp.folder.includes("\\") ? raw.winscp.folder : d.winscp.folder, uploadAfterBuild: raw.winscp?.uploadAfterBuild === true },
   };
 }
 

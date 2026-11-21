@@ -1,38 +1,28 @@
-import { useEffect, useRef, useState } from "react";
-import { RotateCcw, Upload } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Minimize2, RotateCcw, Upload } from "lucide-react";
 import { Hint } from "@/components/Hint";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatDuration } from "@/lib/duration";
-import type { Profile, Settings, UploadTarget } from "@/lib/settings";
-import { UploadJob, remotePath, resolveWinscp, uploadToTargets, type TargetState, type UploadResult, type UploadStatus } from "@/lib/winscp";
+import {
+  abortCancel,
+  answerExists,
+  cancelUpload,
+  closeUploadWindow,
+  requestCancel,
+  retryTargets,
+  startUpload,
+  tickTarget,
+  uploadOpenApps,
+  useUploadSession,
+  type UploadFile,
+} from "@/lib/uploadStore";
+import { remotePath, type UploadStatus } from "@/lib/winscp";
 
-export interface UploadFile {
-  /** Local EAR path. */
-  path: string;
-  /** Name on the server. */
-  name: string;
-  size?: number;
-  /** Epoch ms the file was last written. */
-  mtime?: number;
-}
+export type { UploadFile };
 
-interface Props {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  settings: Settings;
-  profile: Profile;
-  file: UploadFile;
-  /** A caution shown above the targets. */
-  warning?: string;
-  /** Called after each round of uploads with the latest result per target. */
-  onResults?: (results: UploadResult[]) => void;
-  /** Open the WinSCP page of Apps (to add targets). */
-  onOpenApps?: () => void;
-}
-
-const LABEL: Record<UploadStatus, { text: string; variant: "default" | "danger" | "neutral" | "warning" }> = {
+export const UPLOAD_LABEL: Record<UploadStatus, { text: string; variant: "default" | "danger" | "neutral" | "warning" }> = {
   pending: { text: "Waiting", variant: "neutral" },
   checking: { text: "Checking", variant: "neutral" },
   asking: { text: "Exists", variant: "warning" },
@@ -42,77 +32,29 @@ const LABEL: Record<UploadStatus, { text: string; variant: "default" | "danger" 
   failed: { text: "Failed", variant: "danger" },
   cancelled: { text: "Cancelled", variant: "warning" },
 };
+const LABEL = UPLOAD_LABEL;
 
 const mb = (n: number): string => `${(n / 1024 / 1024).toFixed(1)} MB`;
 
-/** Upload an EAR to the workspace's WinSCP targets, one after another, with a status per target. */
-export function UploadDialog({ open, onOpenChange, settings, profile, file, warning, onResults, onOpenApps }: Props) {
-  const targets = profile.uploads.targets;
-  const [ticked, setTicked] = useState<Record<string, boolean>>({});
-  const [states, setStates] = useState<Record<string, TargetState>>({});
-  const [running, setRunning] = useState(false);
-  const [setup, setSetup] = useState("");
-  const [ask, setAsk] = useState<{ target: UploadTarget; resolve: (a: "overwrite" | "skip") => void } | null>(null);
+/** Upload window: pick targets, then follow each one. The upload itself lives in uploadStore, so it goes on when this is minimized. */
+export function UploadDialog() {
+  const s = useUploadSession();
   const [now, setNow] = useState(Date.now());
-  const job = useRef<UploadJob | null>(null);
-  const all = useRef<Record<string, UploadResult>>({});
-
-  // Fresh state each time the dialog opens.
-  useEffect(() => {
-    if (!open) return;
-    setTicked(Object.fromEntries(targets.map((t) => [t.id, t.defaultOn])));
-    setStates({});
-    setAsk(null);
-    setSetup("");
-    all.current = {};
-    void resolveWinscp(settings).then((r) => setSetup(r.ok ? "" : r.error));
-    // Only when it opens; later setting edits must not reset a running upload.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-
+  const running = !!s?.running;
   useEffect(() => {
     if (!running) return;
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, [running]);
-
-  const run = async (list: UploadTarget[]) => {
-    if (list.length === 0) return;
-    setRunning(true);
-    const j = new UploadJob();
-    job.current = j;
-    setStates((cur) => ({ ...cur, ...Object.fromEntries(list.map((t) => [t.id, { status: "pending" as const }])) }));
-    const results = await uploadToTargets({
-      settings,
-      workspace: profile.name,
-      file,
-      targets: list,
-      job: j,
-      onState: (id, s) => setStates((cur) => ({ ...cur, [id]: s })),
-      askOverwrite: (target) => new Promise((resolve) => setAsk({ target, resolve })),
-    });
-    for (const r of results) all.current[r.targetId] = r;
-    onResults?.(Object.values(all.current));
-    job.current = null;
-    setAsk(null);
-    setRunning(false);
-  };
-
-  const start = () => void run(targets.filter((t) => ticked[t.id]));
+  if (!s) return null;
+  const { targets, ticked, states, setup, ask, file, warning } = s;
   const failed = targets.filter((t) => states[t.id]?.status === "failed");
   const started = Object.keys(states).length > 0;
-  const answer = (a: "overwrite" | "skip") => {
-    ask?.resolve(a);
-    setAsk(null);
-  };
-  const close = () => {
-    if (running) return;
-    onOpenChange(false);
-  };
+  const onOpenApps = uploadOpenApps();
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && close()}>
-      <DialogContent className="max-w-xl" showClose={!running}>
+    <Dialog open={s.open} onOpenChange={(o) => !o && closeUploadWindow()}>
+      <DialogContent className="max-w-xl" showClose={false}>
         <DialogHeader>
           <DialogTitle>Upload EAR</DialogTitle>
           <DialogDescription>Send the EAR to your servers with WinSCP.</DialogDescription>
@@ -135,7 +77,7 @@ export function UploadDialog({ open, onOpenChange, settings, profile, file, warn
             <div className="text-muted-foreground flex flex-col items-start gap-2">
               <span>This workspace has no upload targets yet.</span>
               {onOpenApps && (
-                <Button size="sm" variant="outline" onClick={() => { onOpenChange(false); onOpenApps(); }}>
+                <Button size="sm" variant="outline" onClick={() => { closeUploadWindow(); onOpenApps(); }}>
                   Set up WinSCP
                 </Button>
               )}
@@ -155,7 +97,7 @@ export function UploadDialog({ open, onOpenChange, settings, profile, file, warn
                           aria-label={`Upload to ${t.name || t.savedSite}`}
                           className="accent-foreground size-3.5 shrink-0"
                           checked={!!ticked[t.id]}
-                          onChange={(e) => setTicked((cur) => ({ ...cur, [t.id]: e.target.checked }))}
+                          onChange={(e) => tickTarget(t.id, e.target.checked)}
                         />
                       )}
                       <span className="flex min-w-0 flex-1 flex-col">
@@ -167,7 +109,7 @@ export function UploadDialog({ open, onOpenChange, settings, profile, file, warn
                       {label && <Badge variant={label.variant}>{label.text}</Badge>}
                       {elapsed && <span className="text-muted-foreground tabular-nums">{s?.percent !== undefined ? `${s.percent}% · ` : ""}{elapsed}</span>}
                       {s?.status === "failed" && !running && (
-                        <Button size="xs" variant="outline" onClick={() => void run([t])}>
+                        <Button size="xs" variant="outline" onClick={() => retryTargets([t.id])}>
                           <RotateCcw /> Retry
                         </Button>
                       )}
@@ -177,11 +119,11 @@ export function UploadDialog({ open, onOpenChange, settings, profile, file, warn
                         <div className={`bg-foreground h-full ${s.percent === undefined ? "w-1/3 animate-pulse" : ""}`} style={s.percent === undefined ? undefined : { width: `${s.percent}%` }} />
                       </div>
                     )}
-                    {s?.status === "asking" && ask?.target.id === t.id && (
+                    {s?.status === "asking" && ask?.id === t.id && (
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-warning">The file is already on this server.</span>
-                        <Button size="xs" variant="outline" onClick={() => answer("overwrite")}>Overwrite</Button>
-                        <Button size="xs" variant="ghost" onClick={() => answer("skip")}>Skip</Button>
+                        <Button size="xs" variant="outline" onClick={() => answerExists("overwrite")}>Overwrite</Button>
+                        <Button size="xs" variant="ghost" onClick={() => answerExists("skip")}>Skip</Button>
                       </div>
                     )}
                     {s?.message && s.status !== "uploading" && (
@@ -195,21 +137,38 @@ export function UploadDialog({ open, onOpenChange, settings, profile, file, warn
         </div>
         <DialogFooter>
           {running ? (
-            <Button variant="destructive" onClick={() => void job.current?.cancel()}>
-              Cancel upload
-            </Button>
+            s.confirmCancel ? (
+              <>
+                <span className="text-warning mr-auto self-center text-xs">A transfer is under way. Stop it?</span>
+                <Button variant="outline" onClick={abortCancel}>
+                  Keep going
+                </Button>
+                <Button variant="destructive" onClick={() => void cancelUpload()}>
+                  Stop upload
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button variant="outline" onClick={closeUploadWindow}>
+                  <Minimize2 /> Minimize
+                </Button>
+                <Button variant="destructive" onClick={requestCancel}>
+                  Cancel upload
+                </Button>
+              </>
+            )
           ) : (
             <>
-              <Button variant="outline" onClick={close}>
+              <Button variant="outline" onClick={closeUploadWindow}>
                 Close
               </Button>
               {started && failed.length > 0 && (
-                <Button variant="outline" onClick={() => void run(failed)}>
+                <Button variant="outline" onClick={() => retryTargets(failed.map((t) => t.id))}>
                   <RotateCcw /> Retry failed
                 </Button>
               )}
               {!started && (
-                <Button disabled={!!setup || !targets.some((t) => ticked[t.id])} onClick={start}>
+                <Button disabled={!!setup || !targets.some((t) => ticked[t.id])} onClick={startUpload}>
                   <Upload /> Upload
                 </Button>
               )}
