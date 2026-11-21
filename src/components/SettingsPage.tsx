@@ -166,6 +166,7 @@ export function SettingsPage({ settings, onSave, tabRequest, busy = false }: Pro
         m2Repo: draft.m2Repo,
         m2CleanupPath: draft.m2CleanupPath,
         notifyOnFinish: draft.notifyOnFinish,
+        checkUpdates: draft.checkUpdates,
         notifications: draft.notifications,
         keepRuns: draft.keepRuns,
         mavenOpts: draft.mavenOpts,

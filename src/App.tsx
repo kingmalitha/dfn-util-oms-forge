@@ -46,6 +46,8 @@ import { reportHasProblems } from "@/lib/versionCheck";
 import { getActiveProfile, isIntegrationEnabled, tierLabel, tierPath, tierRole, type TierKey } from "@/lib/settings";
 import { CUSTOM_MODE, TEST_MODE, buildMavenArgs, formatCommand, modeArgsText, perfArgsFor, splitArgs, type BuildMode } from "@/lib/maven";
 import { hideSplash, showSplashError } from "@/lib/splash";
+import { checkForUpdateOnStartup } from "@/lib/updater";
+import { UpdateBanner } from "@/components/UpdateBanner";
 import { dispatchLogAction, focusById, onOpenApp } from "@/lib/uiBus";
 import { cn } from "@/lib/utils";
 import { Hint } from "@/components/Hint";
@@ -237,6 +239,12 @@ function App() {
     if (settingsLoaded) hideSplash();
     else if (loadError) showSplashError(loadError);
   }, [settingsLoaded, loadError]);
+
+  // Look for a new version once per launch, after settings have loaded (the splash is gone by then).
+  const checkUpdates = b.settings?.checkUpdates;
+  useEffect(() => {
+    if (checkUpdates) checkForUpdateOnStartup();
+  }, [checkUpdates]);
 
   if (!b.settings) {
     return (
@@ -639,6 +647,7 @@ function App() {
             {javaBadge}
           </div>
       </TitleBar>
+      <UpdateBanner busy={b.running || rel.live} />
       <div className="flex min-h-0 flex-1">
       <Sidebar page={page} onPage={navigate} running={b.running} testFailures={testFailures} releasing={rel.live} />
       {/* `relative`: the maximized log fills this area (right of the sidebar, below the top bar). */}

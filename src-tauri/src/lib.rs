@@ -49,6 +49,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_http::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         // Last: it restores the saved fs scope (folders picked with the dialog) into the fs plugin.
         .plugin(tauri_plugin_persisted_scope::init())
         .invoke_handler(tauri::generate_handler![set_secret, has_secret, get_secret, delete_secret, mcp::mcp_start, mcp::mcp_stop, mcp::mcp_reply])

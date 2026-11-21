@@ -45,9 +45,13 @@ jobs:
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Signs the updater artifacts (.sig files); generate the key with `pnpm tauri signer generate`.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: OMS Forge ${{ github.ref_name }}
           releaseBody: Windows installers are attached below (NSIS .exe and .msi). Unsigned, so SmartScreen may warn.
           releaseDraft: true
           generateReleaseNotes: true
+          includeUpdaterJson: true # uploads latest.json, which the in-app updater reads

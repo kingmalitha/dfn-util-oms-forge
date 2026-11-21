@@ -7,6 +7,9 @@ import { buildMavenArgs, formatCommand } from "@/lib/maven";
 import { newJdk, type IdeKind, type NotifyStyle } from "@/lib/settings";
 import { Field, PathInput, SectionHead, type SettingsGroupDef } from "./shared";
 import { Hint } from "@/components/Hint";
+import { getVersion } from "@tauri-apps/api/app";
+import { useEffect, useState } from "react";
+import { checkForUpdate, useUpdate } from "@/lib/updater";
 
 export const jdksGroup: SettingsGroupDef = {
   id: "jdks",
@@ -226,10 +229,44 @@ export const commandsGroup: SettingsGroupDef = {
   ],
 };
 
+function UpdateCheck() {
+  const u = useUpdate();
+  const [version, setVersion] = useState("");
+  useEffect(() => {
+    void getVersion().then(setVersion, () => {});
+  }, []);
+  const status =
+    u.phase === "checking" ? "Checking..." : u.error ? "Could not check for updates." : u.phase === "available" ? `Version ${u.version} is available.` : u.phase === "uptodate" ? "You are up to date." : "";
+  return (
+    <div className="flex items-center gap-3">
+      <Button variant="outline" size="sm" disabled={u.phase === "checking" || u.phase === "downloading" || u.phase === "installing"} onClick={() => void checkForUpdate(true)}>
+        Check now
+      </Button>
+      <span className="text-muted-foreground text-xs">{[version && `Current version ${version}`, status].filter(Boolean).join(". ")}</span>
+    </div>
+  );
+}
+
 export const generalGroup: SettingsGroupDef = {
   id: "general",
   label: "General",
   sections: [
+    {
+      id: "updates",
+      label: "Updates",
+      render: ({ draft, edit }) => (
+        <>
+          <SectionHead title="Updates" />
+          <div className="bg-card space-y-4 border p-5">
+            <label className="field-label flex items-center gap-2">
+              <Switch checked={draft.checkUpdates} onCheckedChange={(v) => edit((d) => void (d.checkUpdates = v))} />
+              <span>Check for updates on startup</span>
+            </label>
+            <UpdateCheck />
+          </div>
+        </>
+      ),
+    },
     {
       id: "notifications",
       label: "Notifications",

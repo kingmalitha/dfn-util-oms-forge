@@ -21,7 +21,7 @@ export function ReleaseUpload({ rel, record, settings }: { rel: ReleaseApi; reco
 
   const resolve = async () => {
     // The delivered copy is the exact file that was hashed; fall back to the built file.
-    const delivered = record.deliveredTo ? `${record.deliveredTo}\${artifact.deliveredName}` : "";
+    const delivered = record.deliveredTo ? `${record.deliveredTo}\\${artifact.deliveredName}` : "";
     const path = delivered && (await exists(delivered).catch(() => false)) ? delivered : artifact.path;
     const st = await stat(path).catch(() => null);
     if (!st) return { error: "The EAR of this release is no longer on disk." };

@@ -193,7 +193,7 @@ export interface WinscpConfig {
   folder: string;
 }
 
-export const DEFAULT_WINSCP_FOLDER = "C:\Program Files (x86)\WinSCP";
+export const DEFAULT_WINSCP_FOLDER = "C:\\Program Files (x86)\\WinSCP";
 
 /**
  * The resolved ("legacy shaped") profile every consumer works with: the shared defaults with the
@@ -294,6 +294,8 @@ export interface Settings {
   m2CleanupPath: string;
   /** Desktop notification when a run finishes while the window is not focused. */
   notifyOnFinish: boolean;
+  /** Look for a new OMS Forge version once at startup. */
+  checkUpdates: boolean;
   /** How notifications look: the in-app themed popup, the Windows toast, or none at all. */
   notifications: { style: NotifyStyle };
   /** Run folders kept in history; older ones are pruned at startup. */
@@ -407,6 +409,7 @@ export const DEFAULT_SETTINGS: Settings = {
   // Seeded for the SFC setup (the OMS group); other brokerages overwrite it.
   m2CleanupPath: "com/dfn/oms",
   notifyOnFinish: true,
+  checkUpdates: true,
   notifications: { style: "themed" },
   keepRuns: 50,
   mavenOpts: "",
@@ -722,6 +725,8 @@ export function normalizeSettings(raw: StoredSettings | undefined): Settings {
     // Migration: settings stored before the Artifacts rework get the seeded cleanup group path.
     m2CleanupPath: typeof raw.m2CleanupPath === "string" ? raw.m2CleanupPath : d.m2CleanupPath,
     notifyOnFinish: raw.notifyOnFinish ?? d.notifyOnFinish,
+    // Migration: settings stored before auto-update check for updates at startup.
+    checkUpdates: typeof raw.checkUpdates === "boolean" ? raw.checkUpdates : d.checkUpdates,
     // Migration: settings stored before the themed popup get the themed style.
     notifications: {
       style: NOTIFY_STYLES.includes(raw.notifications?.style as NotifyStyle) ? (raw.notifications!.style as NotifyStyle) : d.notifications.style,
@@ -754,7 +759,8 @@ export function normalizeSettings(raw: StoredSettings | undefined): Settings {
       ) as Record<string, boolean>,
     },
     // Migration: settings stored before the WinSCP upload get the usual install folder.
-    winscp: { folder: typeof raw.winscp?.folder === "string" && raw.winscp.folder.trim() ? raw.winscp.folder : d.winscp.folder },
+    // A folder without any backslash is the broken default of an early build ("C:Program Files (x86)WinSCP").
+    winscp: { folder: typeof raw.winscp?.folder === "string" && raw.winscp.folder.trim() && raw.winscp.folder.includes("\\") ? raw.winscp.folder : d.winscp.folder },
   };
 }
 

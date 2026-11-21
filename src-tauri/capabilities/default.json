@@ -549,25 +549,25 @@
         },
         {
           "name": "winscp-x86",
-          "cmd": "C:Program Files (x86)WinSCPWinSCP.com",
+          "cmd": "C:\\Program Files (x86)\\WinSCP\\WinSCP.com",
           "args": [
             {
-              "validator": "^/script=[A-Za-z]:\\[^\"<>|?*&%^]+[.]txt$"
+              "validator": "^/script=[A-Za-z]:\\\\[^\"<>|?*&%^]+[.]txt$"
             },
             {
-              "validator": "^/log=[A-Za-z]:\\[^\"<>|?*&%^]+[.]log$"
+              "validator": "^/log=[A-Za-z]:\\\\[^\"<>|?*&%^]+[.]log$"
             }
           ]
         },
         {
           "name": "winscp",
-          "cmd": "C:Program FilesWinSCPWinSCP.com",
+          "cmd": "C:\\Program Files\\WinSCP\\WinSCP.com",
           "args": [
             {
-              "validator": "^/script=[A-Za-z]:\\[^\"<>|?*&%^]+[.]txt$"
+              "validator": "^/script=[A-Za-z]:\\\\[^\"<>|?*&%^]+[.]txt$"
             },
             {
-              "validator": "^/log=[A-Za-z]:\\[^\"<>|?*&%^]+[.]log$"
+              "validator": "^/log=[A-Za-z]:\\\\[^\"<>|?*&%^]+[.]log$"
             }
           ]
         }

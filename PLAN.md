@@ -51,7 +51,7 @@ Core → Country → Custom. It has a modern UI and is brokerage-neutral: tier f
   - preset `b1oVxsfY`, style `radix-sera`, `cn` package
   - flat monochrome near-black UI with square corners
 - Plugins:
-  - shell (scoped to `mvn.cmd`, `java`, `taskkill /PID n /T /F`, read-only `git` actions, and `explorer /select`)
+  - shell (scoped to `mvn.cmd`, `java`, `taskkill /PID n /T /F`, `WinSCP.com` in the two standard install folders (args `/script=` and `/log=` only), read-only `git` actions, and `explorer /select`)
   - fs (read anywhere, write only under `$APPDATA`; remove also under `$HOME/.m2/repository/com/dfn/oms/**`)
   - dialog, notification, store, http (JIRA, `https://*.atlassian.net/*` only), persisted-scope
 - Identifier `com.msb.omsforge.app`, product "OMS Forge", publisher "MSB".
@@ -64,7 +64,7 @@ Core → Country → Custom. It has a modern UI and is brokerage-neutral: tier f
   **Apps** (7), **Trace** (8), **Settings** (9, pinned at the bottom). Pages can be switched during a run. Ctrl+K opens the command palette.
 - One merged top bar: logo cell, WORKSPACE dropdown (disabled while running), JDK badge, palette button, window controls.
 - Build page: tier cards, run controls (mode, selection, modules, skip packaging), Smart build card, live log, "N failed tests · View in Tests" line.
-- Apps page: cards for JIRA and MCP (with enable toggles), WinSCP and Email (coming soon). Details are in docs/DONE.md.
+- Apps page: cards for JIRA, MCP and WinSCP (with enable toggles), Email (coming soon). Details are in docs/DONE.md.
 - The themed notification popup is a separate borderless window (`index.html?view=notify`).
 
 ## Run data layout
@@ -83,6 +83,7 @@ Core → Country → Custom. It has a modern UI and is brokerage-neutral: tier f
     evidence-<id>.pdf / .docx   evidence document(s); <label>.docx copy of the release note
     runs/<n>-<tier>-<mode>/     full copy of each step run folder (logs, run.json, summary.json, crash/), kept even if the run is pruned
   audit/<yyyy-MM>.jsonl         append-only audit log, one JSON entry per line (time, category, action, summary, workspace, target, result, detail); never auto-deleted or cleared
+  uploads/<yyyyMMdd-HHmmss>-<target>-<check|stat|put>.log   WinSCP session logs of the EAR upload (the temporary script files are removed; logs are not pruned)
   trace.json                    Trace page memory: per workspace and tier, enabled flag and picked branch names
   notes/<id>/note.json          standalone release note drafts (plus the generated .docx)
   .persisted-scope              folders granted by the dialog (tauri-plugin-persisted-scope)
@@ -108,6 +109,7 @@ src/
   lib/releaseNote.ts, noteGen.ts, noteDoc.ts, noteMapping.ts, noteDraft.ts, useNoteRows.ts   release notes (release flow and standalone page); noteMapping = template placeholder mapping
   lib/jira.ts, jiraTestState.ts, secrets.ts   JIRA service; credential store wrappers
   lib/integrations.ts             Apps page registry
+  lib/winscp.ts                   WinSCP EAR upload: script building, run, per-target flow, audit
   lib/mcp/                        MCP over HTTP: protocol, tools, runData, store, token, useMcpServer, attention
   lib/summary.ts                  summary.json / live.json writer (RunRecorder)
   lib/notify.ts, notifyWindow.ts  notifications (themed popup window)
@@ -117,7 +119,8 @@ src/
                                   BuildTrendChart, CommandPalette, VersionDialog, WorkspaceWizard, McpApprovalDialog, NotifyView, PathText, status, ui/*
   components/*Page.tsx            Tests, History, Release, Notes, Artifacts, Integrations (Apps), Settings pages
   components/release/             Create release view, run sections, release note panel, NoteParts
-  components/integrations/        JiraDetail, McpDetail
+  components/integrations/        JiraDetail, McpDetail, WinscpDetail
+  components/Upload*.tsx          upload dialog and the Upload EAR button (Build, History, Release)
   components/settings/            SettingsNav, registry, profiles, performance, release, git, integrations, data groups
 docs/DONE.md                      implemented work
 mcp/                              read-only stdio MCP server (own package, builds to mcp/dist)
@@ -142,28 +145,8 @@ src-tauri/                        plugin registration, mcp.rs, keyring commands,
 - Workspaces: a country suffix in the detected environment line (skipped: deriving it from folder names needs brokerage-specific naming rules).
 - Release: free-disk-space check (needs a shell permission); evidence zip and surefire XML copy (cut from the spec).
 
+- WinSCP EAR upload (implemented, awaiting try-out, see DONE.md). Limits: only `C:\Program Files (x86)\WinSCP` and `C:\Program Files\WinSCP` work (Tauri shell scope needs a fixed program path, so other folders need a new capability entry); upload logs in `uploads/` are not pruned; the Build page button uses the active workspace.
 - Release note template mapping (implemented, awaiting try-out, see DONE.md): open ideas are custom delimiters, nested-section rows, a "Open preview in Word" action (needs a shell capability) and per-note-type rows from JIRA fields.
-
-### Next up (agreed 2026-11-21; order: U2, then U4)
-
-#### U2. WinSCP EAR upload
-- Uses the console `WinSCP.com` from the user's WinSCP install. The login (host, user, key/password) stays in the WinSCP saved site;
-  OMS Forge stores only the WinSCP folder and per-workspace **targets** `{name, savedSite, remoteDir, defaultOn}[]` (setting migration needed).
-  Shell capability scoped to `WinSCP.com` only. Recommend an SSH key or a WinSCP master password (one-line hint).
-- **Connection check (doubles as the VPN check):** `open <site> -timeout=5` then `exit`, for each ticked target. A timeout shows
-  "Can't reach server. Are you connected to the VPN?" with Retry. Also catches a bad site name or host key.
-- **Entry points:** Build page result (only after a successful run that built Custom with packaging); a Release **Upload** step;
-  History (warn if the EAR in `target/` is newer than the run).
-- **Flow:** dialog with the EAR (name, version, size, time) and target ticks → check → upload one target after another, with per-target progress.
-  If the file already exists remotely, **ask first** (overwrite or skip) for each target. A failure doesn't stop the other targets; "Retry failed".
-  Uses the `.filepart` transfer, so no half-uploaded EAR is left behind.
-- **Release:** an upload failure **never fails the release**. Only build failures do. Upload results go into `release.json` and the evidence doc
-  as an optional section ("not uploaded" / per-target result). Each result goes to the audit log and a notification.
-
-#### U4. Auto-update
-- `tauri-plugin-updater` (registration only) with an update signing key (private key in a GitHub secret; not Windows code signing).
-- The release workflow also publishes `latest.json`. On startup the app offers "Update to x.y.z", then downloads, verifies and restarts.
-- Until then: bump the version and run the new NSIS installer over the old one (same installer type every time). Data in %APPDATA% is kept.
 
 ### Trace (v1 done, see DONE.md)
 - v3: recent queries list, Jira grouping in Compare (group the missing commits of A by Jira id), MCP `trace_change` tool (read-only).

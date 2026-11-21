@@ -5,7 +5,7 @@
 import { appDataDir, join } from "@tauri-apps/api/path";
 import { exists, mkdir, readDir, readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
 
-export type AuditCategory = "build" | "release" | "git" | "cleanup" | "mcp" | "upload" | "settings" | "secrets";
+export type AuditCategory = "build" | "release" | "git" | "cleanup" | "mcp" | "upload" | "settings" | "secrets" | "update";
 export type AuditResult = "ok" | "failed" | "cancelled" | "denied";
 
 export const AUDIT_CATEGORIES: { id: AuditCategory; label: string }[] = [
@@ -17,6 +17,7 @@ export const AUDIT_CATEGORIES: { id: AuditCategory; label: string }[] = [
   { id: "upload", label: "Upload" },
   { id: "settings", label: "Settings" },
   { id: "secrets", label: "Secrets" },
+  { id: "update", label: "Update" },
 ];
 
 export interface AuditEntry {
