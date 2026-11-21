@@ -1,5 +1,5 @@
 import { GitBranch } from "lucide-react";
-import { CopyButton, PathText } from "@/components/PathText";
+import { CopyButton } from "@/components/PathText";
 import { StatusBadge, STATUS_TONE } from "@/components/status";
 import type { GitInfo } from "@/lib/git";
 import type { TierResult } from "@/lib/runner";
@@ -31,6 +31,13 @@ interface Props {
   now: number;
 }
 
+/** Parent folder with a trailing separator; the folder name itself is the label line. */
+function parentPath(path: string): string {
+  const trimmed = path.replace(/[\\/]+$/, "");
+  const i = Math.max(trimmed.lastIndexOf("\\"), trimmed.lastIndexOf("/"));
+  return i > 0 ? trimmed.slice(0, i + 1) : trimmed;
+}
+
 export function TierCard({ label, path, role, selected, result, git, now }: Props) {
   const status = result?.status ?? "idle";
   const tone = STATUS_TONE[status];
@@ -43,7 +50,7 @@ export function TierCard({ label, path, role, selected, result, git, now }: Prop
     <section
       aria-label={`${label}, ${status}`}
       className={cn(
-        "bg-card relative min-w-0 flex-1 overflow-hidden border px-4 py-3 transition-colors",
+        "bg-card relative min-w-0 flex-1 overflow-hidden border px-4 py-2.5 transition-colors",
         tone.ring,
       )}
     >
@@ -63,17 +70,25 @@ export function TierCard({ label, path, role, selected, result, git, now }: Prop
         </div>
         <div className={cn("flex shrink-0 items-center gap-1.5", dim)}>
           <StatusBadge status={status} />
-          <span className="text-muted-foreground min-w-14 text-xs tabular-nums">· {elapsed || "—"}</span>
+          {elapsed && <span className="text-muted-foreground text-xs tabular-nums">· {elapsed}</span>}
         </div>
       </div>
       <div className={dim}>
       <div className="mt-2 flex items-center gap-1">
-        <PathText path={path} className="flex-1" />
+        {path ? (
+          <Hint label={path}>
+            <span className="text-muted-foreground min-w-0 flex-1 truncate font-mono text-xs">
+              {parentPath(path)}
+            </span>
+          </Hint>
+        ) : (
+          <span className="text-muted-foreground flex-1 font-mono text-xs italic">No folder set</span>
+        )}
         <CopyButton text={path} label="Copy folder path" />
       </div>
       <GitLine git={git} />
-      {/* Reserved line for the failure reason / VM crash, so the card does not jump. */}
-      <div className="mt-2 flex min-h-4 items-center gap-2 text-xs">
+      {(result?.crashed || (result?.reason && status === "failed")) && (
+      <div className="mt-2 flex items-center gap-2 text-xs">
         {result?.crashed && <span className="text-warning shrink-0">VM crash</span>}
         {result?.reason && status === "failed" && (
           <Hint label={result.reason}>
@@ -83,6 +98,7 @@ export function TierCard({ label, path, role, selected, result, git, now }: Prop
           </Hint>
         )}
       </div>
+      )}
       </div>
       {/* Thin progress line. */}
       <span className="bg-border absolute inset-x-0 bottom-0 h-px" aria-hidden />

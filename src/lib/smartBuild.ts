@@ -21,6 +21,8 @@ export interface TierSuggestion {
   build: boolean;
   /** Short explanation shown under the tier. */
   reason: string;
+  /** When the last successful build of this tier ran (ms), if known. */
+  at?: number;
   /** Changed files (repo-relative), uncommitted and committed together. */
   files: string[];
   /** Root `<modules>` entries containing changed files. */
@@ -99,9 +101,8 @@ async function detectTier(tier: TierKey, path: string, profileName: string, runs
     return unknown(tier, `Last built commit ${base.head.slice(0, 7)} cannot be compared: ${e instanceof Error ? e.message : String(e)}`, dirty);
   }
   const files = [...new Set([...committed.map((f) => f.replace(/\\/g, "/")), ...dirty])].sort();
-  const at = new Date(base.at).toLocaleString();
   if (files.length === 0) {
-    return { tier, change: "unchanged", build: false, reason: `No changes since the last successful build (${base.head.slice(0, 7)}, ${at})`, files, modules: [], rootChanged: false };
+    return { tier, change: "unchanged", build: false, reason: `No changes since the last successful build (${base.head.slice(0, 7)})`, at: base.at, files, modules: [], rootChanged: false };
   }
   let modules: string[] = [];
   let root = true;
@@ -117,7 +118,8 @@ async function detectTier(tier: TierKey, path: string, profileName: string, runs
     tier,
     change: "changed",
     build: true,
-    reason: `${parts.join(" + ")} since ${base.head.slice(0, 7)} (${at})`,
+    reason: `${parts.join(" + ")} since ${base.head.slice(0, 7)}`,
+    at: base.at,
     files,
     modules,
     rootChanged: root,

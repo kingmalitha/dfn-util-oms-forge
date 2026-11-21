@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useDeferredValue, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AlertCircle, ArrowDownToLine, ChevronDown, ChevronUp, Maximize2, Minimize2, Search, Terminal } from "lucide-react";
 import { Hint } from "@/components/Hint";
 import { Button } from "@/components/ui/button";
@@ -29,10 +29,12 @@ interface Props {
   emptyText?: string;
   /** Start without following the tail (for saved logs). */
   initialFollow?: boolean;
+  /** Extra header content next to the title (e.g. the Build page step switch). */
+  headerExtra?: ReactNode;
 }
 
 /** Virtualized log view: only the visible rows are in the DOM, so large Maven output stays cheap. */
-export function LogViewer({ store, tierKeys, tierLabels, emptyText = "Maven output appears here once you run a build.", initialFollow = true }: Props) {
+export function LogViewer({ store, tierKeys, tierLabels, emptyText = "Maven output appears here once you run a build.", initialFollow = true, headerExtra }: Props) {
   const version = useSyncExternalStore(store.subscribe, store.getVersion);
   const [tab, setTab] = useState<"all" | TierKey>("all");
   const [query, setQuery] = useState("");
@@ -168,8 +170,9 @@ export function LogViewer({ store, tierKeys, tierLabels, emptyText = "Maven outp
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-5 py-3">
         <h2 className="panel-title">Build log</h2>
+        {headerExtra}
         <Tabs value={tab} onValueChange={(v) => setTab(v as "all" | TierKey)}>
-          <TabsList aria-label="Log source">
+          <TabsList size="sm" aria-label="Log source">
             {(["all", ...tierKeys] as const).map((k) => (
               <Hint key={k} label={k === "all" ? "All tiers" : tierLabels[k]}>
                 <TabsTrigger value={k} className="max-w-36">
@@ -183,6 +186,7 @@ export function LogViewer({ store, tierKeys, tierLabels, emptyText = "Maven outp
           <div className="relative">
             <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
             <Input
+              variant="box"
               ref={searchBox}
               value={query}
               onChange={(e) => {
@@ -201,20 +205,20 @@ export function LogViewer({ store, tierKeys, tierLabels, emptyText = "Maven outp
               }}
               placeholder="Search log"
               aria-label="Search log"
-              className="bg-input/20 h-8 w-56 border-border pr-2 pl-7 text-xs focus-visible:border-ring"
+              className="w-56 pr-2 pl-7"
             />
           </div>
           <span className="text-muted-foreground min-w-10 text-xs tabular-nums" aria-live="polite">
             {q ? `${matches.length ? Math.min(matchPos, matches.length - 1) + 1 : 0}/${matches.length}` : ""}
           </span>
-          <div className="flex gap-px">
+          <div className="flex gap-1">
             <Hint label="Previous match" kbd="Shift+Enter">
-              <Button size="icon-sm" variant="secondary" onClick={() => step(-1)} aria-label="Previous match">
+              <Button size="icon-sm" variant="outline" onClick={() => step(-1)} aria-label="Previous match">
                 <ChevronUp />
               </Button>
             </Hint>
             <Hint label="Next match" kbd="Enter">
-              <Button size="icon-sm" variant="secondary" onClick={() => step(1)} aria-label="Next match">
+              <Button size="icon-sm" variant="outline" onClick={() => step(1)} aria-label="Next match">
                 <ChevronDown />
               </Button>
             </Hint>
@@ -238,7 +242,7 @@ export function LogViewer({ store, tierKeys, tierLabels, emptyText = "Maven outp
               <ArrowDownToLine />
             </Button>
           </Hint>
-          <label className="field-label has-focus-visible:ring-ring/50 flex cursor-pointer items-center gap-2 px-2 py-1.5 has-focus-visible:ring-2">
+          <label className="field-label has-focus-visible:ring-ring/50 flex h-8 cursor-pointer items-center gap-2 border px-2 has-focus-visible:ring-2">
             <Switch checked={autoScroll} onCheckedChange={setAutoScroll} aria-label="Auto-scroll" />
             Follow
           </label>

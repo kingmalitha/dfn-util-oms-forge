@@ -24,6 +24,8 @@ const TONE: Record<TierChange, string> = {
   unknown: "text-muted-foreground",
 };
 
+const SHORT_DATE = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
 /** Smart build section (top of the Run controls card): what changed per tier since its last successful build, and an Apply button. */
 export function SmartBuildPanel({ profile, running, currentTiers, onApply }: Props) {
   const [result, setResult] = useState<SmartSuggestion | null>(null);
@@ -71,7 +73,20 @@ export function SmartBuildPanel({ profile, running, currentTiers, onApply }: Pro
   };
   const narrowable = !!result && result.buildTiers.some((k) => result.tiers[k].change === "changed" && !result.tiers[k].rootChanged && result.tiers[k].modules.length > 0);
 
-  const summary = result ? (result.buildTiers.length === 0 ? "Nothing changed: no build needed." : `Suggests: ${result.buildTiers.map(tierRole).join(" → ")}`) : loading ? "Checking..." : "";
+  const summary = result ? (
+    result.buildTiers.length === 0 ? (
+      "Nothing changed: no build needed."
+    ) : (
+      <>
+        <span className="field-label mr-2">Suggests</span>
+        <span className="text-foreground text-xs font-semibold tracking-widest uppercase">{result.buildTiers.map(tierRole).join(" → ")}</span>
+      </>
+    )
+  ) : loading ? (
+    "Checking..."
+  ) : (
+    ""
+  );
   const differs = !!result?.selection && result.buildTiers.length > 0 && result.buildTiers.join() !== currentTiers.join();
 
   return (
@@ -116,7 +131,14 @@ export function SmartBuildPanel({ profile, running, currentTiers, onApply }: Pro
                     {t.build ? "Build" : "Skip"}
                   </span>
                 </div>
-                <span className="text-muted-foreground text-xs break-words">{t.reason}</span>
+                <span className="text-muted-foreground text-xs text-pretty break-words">
+                  {t.reason}
+                  {t.at !== undefined && (
+                    <Hint label={new Date(t.at).toLocaleString()}>
+                      <span className="whitespace-nowrap"> · {SHORT_DATE.format(t.at).replace(",", "")}</span>
+                    </Hint>
+                  )}
+                </span>
                 {t.change === "changed" && (
                   <Hint label={t.files.join("\n")}>
                     <span className="font-mono text-xs break-words">

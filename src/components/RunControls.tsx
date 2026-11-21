@@ -63,7 +63,7 @@ export function RunControls(p: Props) {
   const keys = p.tierKeys;
   const tierOptions = [
     { value: "all", label: "All", title: "All tiers" },
-    ...keys.slice(1, -1).map((k) => ({ value: `from:${k}`, label: `${tierRole(k)} →`, title: `From ${tierRole(k)} (${p.tierLabels[k]}) onwards` })),
+    ...keys.slice(1, -1).map((k) => ({ value: `from:${k}`, label: `From ${tierRole(k)}`, title: `From ${tierRole(k)} (${p.tierLabels[k]}) onwards` })),
     ...keys.map((k) => ({ value: `single:${k}`, label: tierRole(k), title: `Only ${tierRole(k)} (${p.tierLabels[k]})` })),
   ].map((o, i) => ({ ...o, key: String(i + 1) }));
   const rawSel = p.selection.kind === "all" ? "all" : `${p.selection.kind}:${p.selection.tier}`;
@@ -96,13 +96,13 @@ export function RunControls(p: Props) {
       <SmartBuildPanel profile={p.profile} running={p.running} currentTiers={p.selectedTiers} onApply={p.onSmartApply} />
     </div>
     <div className="bg-card group/card border">
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-4 p-5">
+      <div className="flex flex-wrap items-end gap-x-6 gap-y-3 px-5 py-4">
       <div className="flex flex-col gap-1">
         <span id="mode-label" className="field-label">
           Build mode
         </span>
         <Tabs value={p.mode} onValueChange={p.onMode} activationMode="automatic">
-          <TabsList aria-labelledby="mode-label">
+          <TabsList size="sm" aria-labelledby="mode-label">
             {p.modes.map((m) => (
               <Hint key={m.id} label={m.args || "No extra arguments"}>
                 <TabsTrigger value={m.id} disabled={p.running} className="max-w-48 truncate">
@@ -138,7 +138,7 @@ export function RunControls(p: Props) {
       <div className="flex flex-col gap-1">
         <span id="tiers-label" className="field-label">Tiers</span>
         <Tabs value={selValue} onValueChange={onSel} activationMode="automatic">
-          <TabsList aria-labelledby="tiers-label">
+          <TabsList size="sm" aria-labelledby="tiers-label">
             {tierOptions.map((o) => (
               <Hint key={o.value} label={o.title} kbd={`Alt+${o.key}`}>
                 <TabsTrigger value={o.value} disabled={p.running}>
@@ -150,27 +150,31 @@ export function RunControls(p: Props) {
         </Tabs>
       </div>
 
-      <label className="flex items-center gap-2 self-end pb-1 text-sm">
-        <Switch checked={p.continueOnFailure} disabled={p.running} onCheckedChange={p.onContinueOnFailure} />
-        <span className="field-label">Continue after a failed tier</span>
-      </label>
-
-      {p.uploadAfter && (
-        <Hint label="Uploads the EAR to the ticked servers when the build passes.">
-          <label className="flex items-center gap-2 self-end pb-1 text-sm">
-            <Switch checked={p.uploadAfter.checked} onCheckedChange={p.uploadAfter.onChange} />
-            <span className="field-label">Upload after success</span>
+      <div className="flex flex-col gap-1">
+        <span id="options-label" className="field-label">Options</span>
+        <div role="group" aria-labelledby="options-label" className="flex h-8 flex-wrap items-center gap-x-5">
+          <label className="flex items-center gap-2">
+            <Switch checked={p.continueOnFailure} disabled={p.running} onCheckedChange={p.onContinueOnFailure} />
+            <span className="field-label">Continue after a failed tier</span>
           </label>
-        </Hint>
-      )}
+          {p.uploadAfter && (
+            <Hint label="Uploads the EAR to the ticked servers when the build passes.">
+              <label className="flex items-center gap-2">
+                <Switch checked={p.uploadAfter.checked} onCheckedChange={p.uploadAfter.onChange} />
+                <span className="field-label">Upload after success</span>
+              </label>
+            </Hint>
+          )}
+        </div>
+      </div>
 
-      <div className="ml-auto flex items-center gap-2 self-end">
+      <div className="ml-auto flex items-center gap-2">
         {p.running ? (
-          <Button variant="destructive" className="h-10 min-w-40 px-6" onClick={() => setConfirmStop(true)}>
+          <Button variant="destructive" className="h-8 min-w-36 px-5" onClick={() => setConfirmStop(true)}>
             <Square className="fill-current" /> Stop
           </Button>
         ) : (
-          <Button className="h-10 min-w-40 px-6" onClick={p.onStart}>
+          <Button className="h-8 min-w-36 px-5" onClick={p.onStart}>
             <Play className="fill-current" /> Run build
           </Button>
         )}
@@ -201,7 +205,8 @@ export function RunControls(p: Props) {
         </DialogContent>
       </Dialog>
 
-      <Accordion type="single" collapsible className="basis-full">
+      <div className="flex basis-full flex-wrap items-start gap-x-8 gap-y-2 border-t pt-3">
+      <Accordion type="single" collapsible className="has-data-[state=open]:basis-full">
         <AccordionItem value="modules">
           <AccordionTrigger>
             Modules
@@ -230,7 +235,7 @@ export function RunControls(p: Props) {
         </AccordionItem>
       </Accordion>
 
-      <Accordion type="single" collapsible className="basis-full">
+      <Accordion type="single" collapsible className="has-data-[state=open]:basis-full">
         <AccordionItem value="commands">
           <AccordionTrigger>
             Commands ({(p.selectedTiers.length ? p.selectedTiers : p.tierKeys).length})
@@ -247,6 +252,7 @@ export function RunControls(p: Props) {
           </AccordionContent>
         </AccordionItem>
       </Accordion>
+      </div>
       </div>
     </div>
     </div>

@@ -5,7 +5,7 @@ import { TitleBar } from "@/components/TitleBar";
 import { TierCard } from "@/components/TierCard";
 import { RunControls } from "@/components/RunControls";
 import { LogViewer } from "@/components/LogViewer";
-import { Stepper } from "@/components/Stepper";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TestDigest, type TestFilter } from "@/components/TestDigest";
 import { hasTestData, SlowestTests, TestModuleBars, TestTierBars } from "@/components/TestCharts";
 import { TestsPage } from "@/components/TestsPage";
@@ -388,6 +388,17 @@ function App() {
   };
   const rerunBar = failures.length > 0 && (
     <RerunFailedBar failures={failures} tierPaths={tierPaths} optsFor={rerunOptsFor} onRun={(am) => void startRerunFailed(am)} busy={b.running} />
+  );
+  const buildStepTabs = (
+    <Tabs value={String(buildStep)} onValueChange={(v) => setBuildStep(Number(v))}>
+      <TabsList size="sm" aria-label="Build view">
+        <TabsTrigger value="0">Log</TabsTrigger>
+        <TabsTrigger value="1" disabled={!resultReady && buildStep !== 1}>
+          Result
+          {b.result && <span className={cn("size-2 rounded-full", b.result.status === "passed" ? "bg-success" : b.result.status === "failed" ? "bg-danger" : "bg-warning")} aria-hidden />}
+        </TabsTrigger>
+      </TabsList>
+    </Tabs>
   );
   const rerunResult = <RerunOutcomes outcomes={rerunOutcomes} />;
 
@@ -816,27 +827,16 @@ function App() {
               onStop={b.cancel}
             />
 
-            <Stepper
-              label="Build steps"
-              steps={[
-                { label: "BUILD LOG", enabled: true },
-                {
-                  label: "RESULT",
-                  enabled: resultReady,
-                  dot: b.result ? (b.result.status === "passed" ? "bg-success" : b.result.status === "failed" ? "bg-danger" : "bg-warning") : undefined,
-                },
-              ]}
-              step={buildStep}
-              onStep={setBuildStep}
-              reached={resultReady ? 1 : 0}
-            />
-
             <div className={cn("min-h-72 flex-1 flex-col", buildStep === 0 ? "flex" : "hidden")}>
-              <LogViewer store={b.store} tierKeys={b.tierKeys} tierLabels={tierLabels} />
+              <LogViewer store={b.store} tierKeys={b.tierKeys} tierLabels={tierLabels} headerExtra={buildStepTabs} />
             </div>
 
             {buildStep === 1 && (
               <div className="flex flex-col gap-4">
+                <div className="flex items-center gap-3">
+                  <span className="panel-title">Build</span>
+                  {buildStepTabs}
+                </div>
                 {!resultReady && (
                   <div className="bg-card text-muted-foreground border px-5 py-8 text-center text-sm">Run a build to see results</div>
                 )}
