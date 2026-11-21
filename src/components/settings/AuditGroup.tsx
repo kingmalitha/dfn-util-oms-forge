@@ -145,7 +145,7 @@ function AuditView() {
                   <td className="px-3 py-1.5">
                     {detail ? (
                       <Hint label={detail}>
-                        <span className="cursor-default">{e.summary}</span>
+                        <span tabIndex={0} className="focus-visible:ring-ring/50 cursor-default outline-none focus-visible:ring-2">{e.summary}</span>
                       </Hint>
                     ) : (
                       e.summary
@@ -171,7 +171,7 @@ export const auditSection: SettingsSectionDef = {
   label: "Audit log",
   render: () => (
     <>
-      <SectionHead title="Audit log" desc="What was changed or run from here, and by whom it was approved. It is never deleted." />
+      <SectionHead title="Audit log" desc="What was run or changed from here. It is never deleted." />
       <AuditView />
     </>
   ),

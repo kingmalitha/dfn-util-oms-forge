@@ -1,9 +1,11 @@
+import { useRef } from "react";
 import { Hint } from "@/components/Hint";
 import { UploadEarButton } from "@/components/UploadEarButton";
 import { refreshEvidence } from "@/lib/evidence";
-import { exists, stat } from "@tauri-apps/plugin-fs";
+import { join } from "@tauri-apps/api/path";
+import { exists, readTextFile, stat } from "@tauri-apps/plugin-fs";
 import { getActiveProfile, isIntegrationEnabled, profileByName, type Settings } from "@/lib/settings";
-import { isFinished, type ReleaseRecord } from "@/lib/release";
+import { isFinished, saveRelease, type ReleaseRecord } from "@/lib/release";
 import type { ReleaseApi } from "@/lib/useRelease";
 import type { UploadResult } from "@/lib/winscp";
 
@@ -14,6 +16,8 @@ const COLOR = { uploaded: "text-success", failed: "text-danger", skipped: "text-
  * and written into the evidence documents (without an upload they say "Not uploaded").
  */
 export function ReleaseUpload({ rel, record, settings }: { rel: ReleaseApi; record: ReleaseRecord; settings: Settings }) {
+  const shown = useRef(rel.record);
+  shown.current = rel.record;
   if (!record.artifact || !isFinished(record.status) || !isIntegrationEnabled(settings, "winscp")) return null;
   const artifact = record.artifact;
   const profile = profileByName(settings, record.profile) ?? getActiveProfile(settings);
@@ -28,9 +32,19 @@ export function ReleaseUpload({ rel, record, settings }: { rel: ReleaseApi; reco
     return { file: { path, name: artifact.name, size: st.size, mtime: st.mtime?.getTime() } };
   };
   const save = async (results: UploadResult[]) => {
+    // The upload may finish long after this render: merge into the latest saved record, not the captured one.
+    let latest: Partial<ReleaseRecord> = {};
+    try {
+      latest = JSON.parse(await readTextFile(await join(record.dir, "release.json"))) as ReleaseRecord;
+    } catch {
+      // Unreadable: fall back to the record at hand.
+    }
+    const prior = latest.uploads ?? uploads;
     // Keep earlier results of targets this round did not touch.
-    const next = { ...record, uploads: [...uploads.filter((u) => !results.some((r) => r.targetId === u.targetId)), ...results] };
-    await rel.update(next);
+    const next: ReleaseRecord = { ...record, ...latest, id: record.id, dir: record.dir, uploads: [...prior.filter((u) => !results.some((r) => r.targetId === u.targetId)), ...results] };
+    // Only touch the on-screen record when it is this release.
+    if (shown.current?.id === record.id) await rel.update(next);
+    else await saveRelease(next);
     await refreshEvidence(next, settings);
   };
 

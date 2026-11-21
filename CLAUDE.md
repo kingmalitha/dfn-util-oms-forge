@@ -76,6 +76,13 @@ The project agents are `.claude/agents/scout.md` (Haiku, read-only) and `.claude
 The main session coordinates the agents, checks their reports, and relays the results.
 When work is finished, record it in `docs/DONE.md` and keep only unfinished items in `PLAN.md`.
 
+### After a new feature (before calling it done)
+
+1. **UI audit:** `/impeccable audit` on the changed UI files.
+2. **Stress test:** `/break-ui` (worst-case data) on the changed screens, plus other design skills where they fit (e.g. `review-animations` for new motion).
+3. **Code review:** `/code-review` on the uncommitted changes.
+4. **Report and fix:** list the findings (P0–P3 and bugs) to the user, propose the fixes, and apply them once the user agrees. Then re-run `pnpm build`.
+
 ### New release
 
 When the user asks to prepare a release, do these in order and report each result:

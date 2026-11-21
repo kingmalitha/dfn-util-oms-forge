@@ -50,9 +50,7 @@ export interface RunOptions {
   /** Free-form Maven arguments, used when mode is "custom". */
   customArgs?: string;
   selection: TierSelection;
-  /** Leave out each tier's configured skip modules (`-pl !A,!B`). Default off. */
-  skipPackaging?: boolean;
-  /** Modules to build per tier (`-pl A,B`); a tier with none builds whole. Not combined with skipPackaging for that tier. */
+  /** Modules to build per tier (`-pl A,B`); a tier with none builds whole. */
   modules?: Partial<Record<TierKey, string[]>>;
   /** With modules: also make the upstream modules (`-am`). Default on. */
   alsoMake?: boolean;
@@ -199,7 +197,7 @@ export class BuildRun {
         opts.mode,
         cfg.extraArgs,
         opts.customArgs,
-        perfArgsFor(cfg, { skipPackaging: opts.skipPackaging, modules: opts.modules?.[tier], alsoMake: opts.alsoMake }),
+        perfArgsFor(cfg, { modules: opts.modules?.[tier], alsoMake: opts.alsoMake }),
       );
     const command = formatCommand(args);
     const startedAt = Date.now();

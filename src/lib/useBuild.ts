@@ -13,7 +13,6 @@ export interface StartOptions {
   mode: BuildMode;
   customArgs: string;
   selection: TierSelection;
-  skipPackaging?: boolean;
   /** Modules per tier (`-pl`), with `alsoMake` (default on) adding `-am`. */
   modules?: Partial<Record<TierKey, string[]>>;
   alsoMake?: boolean;
@@ -21,6 +20,8 @@ export interface StartOptions {
   argsOverride?: Partial<Record<TierKey, string[]>>;
   /** Release id when the run is a release step. */
   release?: string;
+  /** Set for a run Claude started over MCP: no "upload after success" for it. */
+  noAutoUpload?: boolean;
   /** "failed-rerun": re-run of earlier failed tests (recorded in run.json). */
   kind?: "failed-rerun";
 }
@@ -113,7 +114,6 @@ export function useBuild() {
         modeName: findMode(settings, o.mode)?.name,
         customArgs: o.mode === CUSTOM_MODE || o.mode === TEST_MODE ? o.customArgs : undefined,
         selection: o.selection,
-        skipPackaging: o.skipPackaging || undefined,
         modules: pickedModules(o.modules),
         alsoMake: pickedModules(o.modules) ? o.alsoMake !== false : undefined,
         argsOverride: o.argsOverride,

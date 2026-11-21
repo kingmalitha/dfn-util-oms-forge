@@ -3,6 +3,7 @@ import { CheckCircle2, Plus, Save, Trash2, XCircle } from "lucide-react";
 import { Hint } from "@/components/Hint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DEFAULTS_SCOPE, Field, Overridable, SectionHead, SettingsContext, type SettingsCtx } from "@/components/settings/shared";
 import type { DetailProps } from "@/lib/integrations";
@@ -23,6 +24,7 @@ function StatusLine({ s }: { s: Status }) {
 
 function TargetsEditor({ targets, set, draft }: { targets: UploadTarget[]; set: (v: UploadTarget[]) => void; draft: Settings }) {
   const [tests, setTests] = useState<Record<string, Status>>({});
+  const [removing, setRemoving] = useState<string | null>(null);
   const enabled = isIntegrationEnabled(draft, "winscp");
   const patch = (id: string, p: Partial<UploadTarget>) => set(targets.map((t) => (t.id === id ? { ...t, ...p } : t)));
   const test = async (t: UploadTarget) => {
@@ -39,8 +41,8 @@ function TargetsEditor({ targets, set, draft }: { targets: UploadTarget[]; set: 
             <Field label="Name">
               <Input value={t.name} onChange={(e) => patch(t.id, { name: e.target.value })} placeholder="UAT" />
             </Field>
-            <Field label="WinSCP saved site">
-              <Input value={t.savedSite} onChange={(e) => patch(t.id, { savedSite: e.target.value })} placeholder="uat-server" className="font-mono text-xs" />
+            <Field label="WinSCP saved site" hint="Include the WinSCP folder, e.g. DEV/My site.">
+              <Input value={t.savedSite} onChange={(e) => patch(t.id, { savedSite: e.target.value })} placeholder="DEV/My server" className="font-mono text-xs" />
             </Field>
             <Field label="Folder on the server">
               <Input value={t.remoteDir} onChange={(e) => patch(t.id, { remoteDir: e.target.value })} placeholder="/opt/oms/deploy" className="font-mono text-xs" />
@@ -48,17 +50,29 @@ function TargetsEditor({ targets, set, draft }: { targets: UploadTarget[]; set: 
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-2 text-xs">
-              <input type="checkbox" className="accent-foreground size-3.5" checked={t.defaultOn} onChange={(e) => patch(t.id, { defaultOn: e.target.checked })} />
+              <Switch checked={t.defaultOn} onCheckedChange={(v) => patch(t.id, { defaultOn: v })} />
               Ticked by default
             </label>
             <Button size="sm" variant="secondary" disabled={!enabled || !t.savedSite.trim() || tests[t.id]?.busy} onClick={() => void test(t)}>
               {tests[t.id]?.busy ? "Testing..." : "Test connection"}
             </Button>
-            <Hint label="Remove target">
-              <Button size="icon-xs" variant="ghost" className="ml-auto" aria-label="Remove target" onClick={() => set(targets.filter((x) => x.id !== t.id))}>
-                <Trash2 />
-              </Button>
-            </Hint>
+            {removing === t.id ? (
+              <span className="ml-auto flex items-center gap-2">
+                <span className="text-warning text-xs">Remove?</span>
+                <Button size="xs" variant="destructive" onClick={() => set(targets.filter((x) => x.id !== t.id))}>
+                  Remove
+                </Button>
+                <Button size="xs" variant="ghost" onClick={() => setRemoving(null)}>
+                  Keep
+                </Button>
+              </span>
+            ) : (
+              <Hint label="Remove target">
+                <Button size="icon-xs" variant="ghost" className="ml-auto" aria-label="Remove target" onClick={() => setRemoving(t.id)}>
+                  <Trash2 />
+                </Button>
+              </Hint>
+            )}
           </div>
           {tests[t.id] && !tests[t.id]!.busy && <StatusLine s={tests[t.id]} />}
         </div>

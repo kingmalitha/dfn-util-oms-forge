@@ -16,7 +16,8 @@ import { LineDecoder, decodeBytes, toBytes } from "./decode";
 import { notify } from "./notify";
 import { findArtifact, type FoundArtifact } from "./release";
 import { runFolderName } from "./runlog";
-import { DEFAULT_WINSCP_FOLDER, type Profile, type Settings, type UploadTarget } from "./settings";
+import { TEST_MODE } from "./maven";
+import { DEFAULT_WINSCP_FOLDER, isIntegrationEnabled, type Profile, type Settings, type UploadTarget } from "./settings";
 
 /** The two install folders the shell capability allows (Tauri scopes need a fixed program path). */
 export const WINSCP_INSTALLS = [
@@ -49,6 +50,22 @@ export async function detectWinscpFolder(): Promise<string | null> {
 /** The newest built EAR of the workspace (same lookup as a release: its artifact tier, module and pattern). `notBefore` drops older files. */
 export function findEar(profile: Profile, notBefore = 0): Promise<FoundArtifact | null> {
   return findArtifact(profile, profile.release, notBefore);
+}
+
+/**
+ * The Custom tier's start time when the finished run left a fresh EAR: a passed stand-alone build of Custom with packaging
+ * (not a test run, a release step, a re-run or a module subset). Undefined when there is none; never falls back to an old EAR.
+ */
+export function earFreshSince(
+  settings: Settings,
+  result: { status: string; tiers: { tier: string; status: string; startedAt?: number }[] } | null,
+  ran: { argsOverride?: unknown; mode: string; modules?: Partial<Record<string, string[]>>; release?: string; kind?: string } | null,
+): number | undefined {
+  if (!isIntegrationEnabled(settings, "winscp") || !result || !ran || result.status !== "passed") return undefined;
+  const custom = result.tiers.find((t) => t.tier === "custom");
+  if (custom?.status !== "passed" || !custom.startedAt) return undefined;
+  if (ran.release || ran.kind || ran.argsOverride || ran.mode === TEST_MODE || (ran.modules?.custom?.length ?? 0) > 0) return undefined;
+  return custom.startedAt;
 }
 
 // --- script building ---------------------------------------------------------
@@ -277,7 +294,12 @@ export async function uploadToTargets(req: UploadRequest): Promise<UploadResult[
       }
       if (await remoteFileExists(settings, t, file.name, job)) {
         req.onState(t.id, { status: "asking" });
-        if ((await req.askOverwrite(t)) === "skip") {
+        const answer = await req.askOverwrite(t);
+        if (job.cancelled) {
+          done("cancelled");
+          continue;
+        }
+        if (answer === "skip") {
           done("skipped", "The file already exists.");
           continue;
         }

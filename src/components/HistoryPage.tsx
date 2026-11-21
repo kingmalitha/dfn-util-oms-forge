@@ -471,7 +471,7 @@ function RunDetail({ run, allRuns, settings, onBack, onRerun, busy, onOpenApps, 
   const uploadProfile = profileByName(settings, run.profile) ?? getActiveProfile(settings);
   // Only a passed run that built Custom with packaging made an EAR.
   const builtEar =
-    run.status === "passed" && run.tiers.custom?.status === "passed" && !run.skipPackaging && !run.argsOverride && run.mode !== TEST_MODE && !(run.modules?.custom?.length ?? 0);
+    run.status === "passed" && run.tiers.custom?.status === "passed" && !run.argsOverride && run.mode !== TEST_MODE && !(run.modules?.custom?.length ?? 0);
 
   // Logs are read only when the detail opens, one tier file at a time.
   useEffect(() => {

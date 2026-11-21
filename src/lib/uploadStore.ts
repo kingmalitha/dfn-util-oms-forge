@@ -31,6 +31,8 @@ export interface UploadSession {
   confirmCancel: boolean;
   /** Epoch ms when the last round ended. */
   finishedAt?: number;
+  /** Name of the EAR queued to upload next (an auto upload that arrived while this one ran). */
+  next?: string;
 }
 
 export interface OpenUploadOptions {
@@ -53,6 +55,8 @@ let onOpenAppsRef: (() => void) | undefined;
 let job: UploadJob | null = null;
 let answerFn: ((a: "overwrite" | "skip") => void) | null = null;
 let all: Record<string, UploadResult> = {};
+/** One auto upload waiting for the running one to finish. */
+let pending: OpenUploadOptions | null = null;
 const listeners = new Set<() => void>();
 
 function set(patch: Partial<UploadSession> | null): void {
@@ -71,14 +75,40 @@ export function useUploadSession(): UploadSession | null {
 }
 
 export const uploadRunning = (): boolean => !!snap?.running;
+
+/** True while the minimized upload panel is on screen (re-renders only when that changes). */
+export function useUploadPanelShown(): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => void listeners.delete(l);
+    },
+    () => !!snap && !snap.open,
+  );
+}
+
+/** True while an upload runs (re-renders only when that changes). */
+export function useUploadRunning(): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => void listeners.delete(l);
+    },
+    uploadRunning,
+  );
+}
 export const uploadOpenApps = (): (() => void) | undefined => onOpenAppsRef;
 
-/** Open the upload window for an EAR. A running upload is brought back instead of replaced. */
+/** Open the upload window for an EAR. A running upload is brought back instead of replaced; an auto upload waits (latest wins). */
 export function openUpload(o: OpenUploadOptions): void {
   if (snap?.running) {
-    set({ open: true });
+    if (o.auto) {
+      pending = o;
+      set({ next: o.file.name });
+    } else set({ open: true });
     return;
   }
+  pending = null;
   settingsRef = o.settings;
   onResultsRef = o.onResults;
   onOpenAppsRef = o.onOpenApps;
@@ -140,7 +170,10 @@ async function run(list: UploadTarget[]): Promise<void> {
   onResultsRef?.(Object.values(all));
   job = null;
   answerFn = null;
-  set({ ask: null, running: false, confirmCancel: false, finishedAt: Date.now() });
+  set({ ask: null, running: false, confirmCancel: false, finishedAt: Date.now(), next: undefined });
+  const queued = pending;
+  pending = null;
+  if (queued) openUpload(queued);
 }
 
 export function startUpload(): void {
@@ -152,6 +185,7 @@ export function retryTargets(ids: string[]): void {
 }
 
 export function answerExists(a: "overwrite" | "skip"): void {
+  // (A cancel answers "skip" after setting job.cancelled; the flow then records "cancelled".)
   const f = answerFn;
   answerFn = null;
   set({ ask: null });
@@ -166,7 +200,8 @@ export function requestCancel(): void {
 }
 
 export async function cancelUpload(): Promise<void> {
-  set({ confirmCancel: false });
+  pending = null;
+  set({ confirmCancel: false, next: undefined });
   // A pending question counts as skipped; the job is cancelled so the rest is skipped.
   const j = job;
   if (j) j.cancelled = true;

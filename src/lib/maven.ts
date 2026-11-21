@@ -24,30 +24,27 @@ export function findMode(cfg: MavenConfig, id: BuildMode): BuildModeConfig | und
 
 /** Opt-in performance arguments for one tier (all empty by default). */
 export interface PerfArgs {
-  /** Module directories to exclude: `-pl !A,!B`. Pass only when "Skip packaging" is on. */
-  skipModules?: string[];
   /** `-T n` (nothing when "off" or unset). */
   threads?: Threads;
-  /** Explicit modules: `-pl A,B`. Wins over skipModules (only one -pl is ever emitted). */
+  /** Explicit modules: `-pl A,B`. */
   modules?: string[];
   /** With modules: `am` also makes the upstream modules, `none` does not. */
   make?: "am" | "none";
 }
 
-/** How a run narrows one tier: picked modules, or "Skip packaging". */
+/** How a run narrows one tier: picked modules. */
 export interface ScopeOptions {
-  skipPackaging?: boolean;
   /** Modules picked on the run screen (empty or unset: the whole tier). */
   modules?: string[];
   /** Add -am for the picked modules. Default on. */
   alsoMake?: boolean;
 }
 
-/** Performance arguments of one tier for a run. Picked modules replace skip packaging. */
+/** Performance arguments of one tier for a run. */
 export function perfArgsFor(cfg: TierConfig, o: ScopeOptions = {}): PerfArgs {
   const threads = cfg.threads;
   if (o.modules?.length) return { modules: o.modules, make: o.alsoMake === false ? "none" : "am", threads };
-  return { skipModules: o.skipPackaging ? cfg.skipModules : [], threads };
+  return { threads };
 }
 
 /**
@@ -60,13 +57,8 @@ export function buildMavenArgs(cfg: MavenConfig, mode: BuildMode, tierExtraArgs:
   const modeCfg = isCustom ? undefined : findMode(cfg, mode);
   const modeArgs = splitArgs(modeCfg?.args ?? "");
   const goals = splitArgs(cfg.buildBase).filter((g) => modeCfg?.clean !== false || g !== "clean");
-  const skip = (perf.skipModules ?? []).map((m) => m.trim()).filter(Boolean);
   const mods = (perf.modules ?? []).map((m) => m.trim()).filter(Boolean);
-  const pl = mods.length
-    ? ["-pl", mods.join(","), ...(perf.make === "am" ? ["-am"] : [])]
-    : skip.length
-      ? ["-pl", skip.map((m) => `!${m}`).join(",")]
-      : [];
+  const pl = mods.length ? ["-pl", mods.join(","), ...(perf.make === "am" ? ["-am"] : [])] : [];
   return [
     "-B",
     ...goals,

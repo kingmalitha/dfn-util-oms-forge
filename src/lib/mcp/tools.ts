@@ -138,7 +138,7 @@ async function requestBuild(a: Record<string, any>, host: ToolHost): Promise<Too
   claudeBuild = true;
   let out: StartOutcome;
   try {
-    out = await host.startBuild({ mode: mode.id, customArgs: "", selection, skipPackaging: false, modules: modules ?? Object.fromEntries(tiers.map((k) => [k, []])), alsoMake: true });
+    out = await host.startBuild({ mode: mode.id, customArgs: "", selection, modules: modules ?? Object.fromEntries(tiers.map((k) => [k, []])), alsoMake: true });
   } finally {
     claudeBuild = false;
   }

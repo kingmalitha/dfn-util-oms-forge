@@ -26,7 +26,7 @@ import { WorkspaceWizard } from "@/components/WorkspaceWizard";
 import { CommandPalette, type PaletteCommand } from "@/components/CommandPalette";
 import { CopyButton, RevealButton } from "@/components/PathText";
 import { UploadEarButton } from "@/components/UploadEarButton";
-import { findEar } from "@/lib/winscp";
+import { earFreshSince, findEar } from "@/lib/winscp";
 import { StatusBadge } from "@/components/status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -47,7 +47,7 @@ import { getActiveProfile, isIntegrationEnabled, tierLabel, tierPath, tierRole, 
 import { CUSTOM_MODE, TEST_MODE, buildMavenArgs, formatCommand, modeArgsText, perfArgsFor, splitArgs, type BuildMode } from "@/lib/maven";
 import { UploadDialog } from "@/components/UploadDialog";
 import { UploadPanel } from "@/components/UploadPanel";
-import { openUpload } from "@/lib/uploadStore";
+import { cancelUpload, openUpload, uploadRunning, useUploadPanelShown, useUploadRunning } from "@/lib/uploadStore";
 import { hideSplash, showSplashError } from "@/lib/splash";
 import { checkForUpdateOnStartup } from "@/lib/updater";
 import { UpdateBanner } from "@/components/UpdateBanner";
@@ -97,13 +97,15 @@ function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
-  // Ctrl+R / F5 reload the webview; while a build or release is live, ask first (a reload orphans the Maven process).
+  const uploading = useUploadRunning();
+  const panelShown = useUploadPanelShown();
+  // Ctrl+R / F5 reload the webview; while a build, release or upload is live, ask first (a reload orphans the Maven process).
   const busyRef = useRef(false);
   busyRef.current = b.running || rel.live;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const reload = e.key === "F5" || ((e.ctrlKey || e.metaKey) && (e.key === "r" || e.key === "R"));
-      if (!reload || !busyRef.current) return;
+      if (!reload || !(busyRef.current || uploadRunning())) return;
       e.preventDefault();
       e.stopPropagation();
       setConfirmReload(true);
@@ -128,41 +130,37 @@ function App() {
     sessionStorage.setItem("omsforge.testsStep", String(testsStep));
   }, [testsStep]);
   const wasRunning = useRef(false);
-  // "Upload after success": when a Build page run ends with a fresh EAR, open the upload window and start it.
-  const prevRunning = useRef(false);
-  const noAutoUpload = useRef(false);
-  useEffect(() => {
-    const was = prevRunning.current;
-    prevRunning.current = running;
-    const skip = noAutoUpload.current;
-    if (running || !was) return;
-    noAutoUpload.current = false;
-    const s = b.settings;
-    const o = b.ranOptions;
-    if (skip || !s || !s.winscp.uploadAfterBuild || !isIntegrationEnabled(s, "winscp") || !o) return;
-    const prof = getActiveProfile(s);
-    const custom = b.result?.tiers.find((x) => x.tier === "custom");
-    if (prof.uploads.targets.length === 0 || b.result?.status !== "passed" || custom?.status !== "passed") return;
-    if (o.release || o.kind || o.argsOverride || o.mode === TEST_MODE || (o.modules?.custom?.length ?? 0) > 0) return;
-    void findEar(prof, custom.startedAt ?? 0).then((f) => {
-      if (f) openUpload({ settings: s, profile: prof, file: f, auto: true, onOpenApps: () => navigate("integrations", "winscp") });
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [running]);
+  // Shown on the Build result line when "upload after success" found no new EAR.
+  const [earNote, setEarNote] = useState("");
   // Only a run started on the Tests page moves the Tests step; a build from the Build page leaves it alone.
   const testsRun = useRef(false);
   const resultReady = !!b.result || !!b.error;
   useEffect(() => {
+    const ended = wasRunning.current && !running;
     if (running) {
       setBuildStep(0);
       setTestFilter(undefined);
+      setEarNote("");
       testsRun.current = page === "tests";
       if (testsRun.current) setTestsStep(1);
-    } else if (wasRunning.current && resultReady) {
+    } else if (ended && resultReady) {
       setBuildStep(1);
       if (testsRun.current) setTestsStep(2);
     }
     wasRunning.current = running;
+    // "Upload after success": when a run ends with a fresh EAR, open the upload window and start it.
+    const s = b.settings;
+    const o = b.ranOptions;
+    if (ended && s && s.winscp.uploadAfterBuild && o && !o.noAutoUpload) {
+      const prof = getActiveProfile(s);
+      const since = earFreshSince(s, b.result, o);
+      if (prof.uploads.targets.length > 0 && since !== undefined) {
+        void findEar(prof, since).then((f) => {
+          if (f) openUpload({ settings: s, profile: prof, file: f, auto: true, onOpenApps: () => navigate("integrations", "winscp") });
+          else setEarNote("No new EAR found, nothing uploaded.");
+        });
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running]);
   // Log actions need the log mounted and visible: switch to BUILD LOG, then dispatch.
@@ -182,7 +180,6 @@ function App() {
     cancel: () => b.cancel(),
     startBuild: async (o) => {
       if (runningRef.current) return { kind: "busy" };
-      noAutoUpload.current = true;
       const r = await check(o.selection);
       if (r && reportHasProblems(r)) {
         const text = r.issues
@@ -195,7 +192,7 @@ function App() {
       setMode(o.mode);
       setSelection(o.selection);
       setModuleSel(o.modules ?? {});
-      const out = await b.exclusive(() => b.runOne(o));
+      const out = await b.exclusive(() => b.runOne({ ...o, noAutoUpload: true }));
       if (out === undefined) return { kind: "busy" };
       if (out === null) return { kind: "error", message: "the run could not start (see the Build page)" };
       return { kind: "done", runDir: out.dir };
@@ -203,16 +200,14 @@ function App() {
   };
   useMcpServer(b.settings?.mcp.enabled ?? false, b.settings?.mcp.port ?? 47821, mcpHost);
   useEffect(() => {
-    if (!running) {
-      setConfirmClose(false);
-      setConfirmStop(false);
-    }
-  }, [running]);
+    if (!running) setConfirmStop(false);
+    if (!running && !uploading) setConfirmClose(false);
+  }, [running, uploading]);
 
   // Block every close path (title bar X, Alt+F4, taskbar) while a build runs; ask first.
   useEffect(() => {
     const un = getCurrentWindow().onCloseRequested((e) => {
-      if (!runningRef.current) return;
+      if (!runningRef.current && !uploadRunning()) return;
       e.preventDefault();
       setConfirmClose(true);
     });
@@ -222,7 +217,7 @@ function App() {
   const stopAndClose = async () => {
     setClosing(true);
     try {
-      await Promise.race([b.cancel(), new Promise((r) => setTimeout(r, 5000))]);
+      await Promise.race([Promise.all([b.cancel(), cancelUpload()]), new Promise((r) => setTimeout(r, 5000))]);
     } finally {
       // destroy() skips the close-requested handler, so it cannot loop.
       await getCurrentWindow().destroy();
@@ -293,11 +288,8 @@ function App() {
     );
   const previews = Object.fromEntries(b.tierKeys.map((k) => [k, formatCommand(previewArgs(k))])) as Record<TierKey, string>;
   // The EAR is fresh after a passed run that built Custom with packaging (not a test run, not a module subset).
-  const customRun = b.result?.tiers.find((t) => t.tier === "custom");
-  const earFresh =
-    !!b.settings && !b.running && b.result?.status === "passed" && customRun?.status === "passed" && !!b.ranOptions &&
-    !b.ranOptions.argsOverride && b.ranOptions.mode !== TEST_MODE && !(b.ranOptions.modules?.custom?.length ?? 0) && isIntegrationEnabled(b.settings, "winscp");
-  const earSince = customRun?.startedAt ?? 0;
+  const earSince = b.running ? undefined : earFreshSince(b.settings, b.result, b.ranOptions);
+  const earFresh = earSince !== undefined;
   const ranMode = b.ranOptions?.mode ?? activeMode;
   const rerunModeArgs = ranMode === CUSTOM_MODE || ranMode === TEST_MODE ? splitArgs(b.ranOptions?.customArgs ?? "").join(" ") : modeArgsText(b.settings, ranMode);
   // Labels and paths come from profile data, never hard-coded.
@@ -678,7 +670,7 @@ function App() {
         <UploadPanel />
 
         <main className="min-h-0 flex-1 overflow-y-auto">
-        <div className={cn("mx-auto flex w-full max-w-[1500px] flex-col gap-4 p-6", page === "history" || page === "settings" || (page === "build" && buildStep === 0) || (page === "tests" && testsStep === 1) ? "h-full" : "min-h-full")}>
+        <div className={cn("mx-auto flex w-full max-w-[1500px] flex-col gap-4 p-6", panelShown && "pb-40", page === "history" || page === "settings" || (page === "build" && buildStep === 0) || (page === "tests" && testsStep === 1) ? "h-full" : "min-h-full")}>
         {page === "settings" ? (
           <SettingsPage settings={b.settings} onSave={b.updateSettings} tabRequest={settingsTab} busy={b.running || rel.live} />
         ) : page === "history" ? (
@@ -875,7 +867,7 @@ function App() {
                               profile={profile}
                               onOpenApps={() => navigate("integrations", "winscp")}
                               resolve={async () => {
-                                const f = await findEar(profile, earSince);
+                                const f = await findEar(profile, earSince ?? Number.MAX_SAFE_INTEGER);
                                 return f ? { file: f } : { error: "No fresh EAR was found in the Custom tier." };
                               }}
                             />
@@ -883,6 +875,7 @@ function App() {
                         </span>
                       </>
                     )}
+                    {earNote && <span className="text-warning">{earNote}</span>}
                   </div>
                 )}
                 {testFailures && (
@@ -973,17 +966,23 @@ function App() {
         />
         <McpApprovalDialog />
         <UploadDialog />
-        <Dialog open={confirmClose && b.running} onOpenChange={(o) => !closing && setConfirmClose(o)}>
+        <Dialog open={confirmClose && (b.running || uploading)} onOpenChange={(o) => !closing && setConfirmClose(o)}>
           <DialogContent className="max-w-md" showClose={false}>
             <DialogHeader>
               <DialogTitle>Close OMS Forge?</DialogTitle>
               <DialogDescription>
-                A build is running. Close OMS Forge? This stops the Maven process tree
-                {(() => {
-                  const t = b.tierKeys.find((k) => b.tiers[k]?.status === "running");
-                  return t ? ` for ${tierRole(t)}` : "";
-                })()}
-                ; remaining tiers are skipped.
+                {b.running ? (
+                  <>
+                    A build is running. Close OMS Forge? This stops the Maven process tree
+                    {(() => {
+                      const t = b.tierKeys.find((k) => b.tiers[k]?.status === "running");
+                      return t ? ` for ${tierRole(t)}` : "";
+                    })()}
+                    ; remaining tiers are skipped{uploading ? ", and the upload is stopped" : ""}.
+                  </>
+                ) : (
+                  "An upload is running. Closing OMS Forge stops it."
+                )}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
@@ -1003,7 +1002,9 @@ function App() {
               <DialogDescription>
                 {b.running
                   ? "A build is running. Reloading loses track of it, so the build is stopped first (Maven process tree killed; remaining tiers skipped)."
-                  : "A release is in progress. Reloading stops the release; it can be resumed later."}
+                  : rel.live
+                    ? "A release is in progress. Reloading stops the release; it can be resumed later."
+                    : "An upload is running. Reloading stops it."}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
@@ -1016,11 +1017,12 @@ function App() {
                   setConfirmReload(false);
                   void (async () => {
                     if (b.running) await b.cancel();
+                    if (uploadRunning()) await cancelUpload();
                     window.location.reload();
                   })();
                 }}
               >
-                {b.running ? "Stop and reload" : "Reload"}
+                {b.running || uploading ? "Stop and reload" : "Reload"}
               </Button>
             </DialogFooter>
           </DialogContent>

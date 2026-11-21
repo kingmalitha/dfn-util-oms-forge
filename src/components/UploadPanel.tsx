@@ -5,6 +5,7 @@ import { StatusBadge } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import type { TierStatus } from "@/lib/runner";
 import { formatDuration } from "@/lib/duration";
+import { UPLOAD_LABEL } from "@/components/UploadDialog";
 import { dismissUpload, openUploadWindow, requestCancel, retryTargets, useUploadSession } from "@/lib/uploadStore";
 import type { UploadStatus } from "@/lib/winscp";
 
@@ -17,16 +18,6 @@ const GLYPH: Record<UploadStatus, TierStatus> = {
   skipped: "skipped",
   failed: "failed",
   cancelled: "cancelled",
-};
-const WORD: Record<UploadStatus, string> = {
-  pending: "Waiting",
-  checking: "Checking",
-  asking: "Exists",
-  uploading: "Uploading",
-  uploaded: "Done",
-  skipped: "Skipped",
-  failed: "Failed",
-  cancelled: "Cancelled",
 };
 const TONE: Record<UploadStatus, string> = {
   pending: "bg-muted-foreground/40",
@@ -74,7 +65,9 @@ export function UploadPanel() {
     >
       <div className="flex items-center gap-2">
         <h2 className="panel-title shrink-0">{running ? "Uploading" : "Upload"}</h2>
-        {summary && <span className={`text-[10px] font-semibold tracking-widest uppercase ${failed.length > 0 ? "text-danger" : "text-success"}`}>{summary}</span>}
+        <span role="status" aria-live="polite" className={`text-[10px] font-semibold tracking-widest uppercase ${failed.length > 0 ? "text-danger" : "text-success"}`}>
+          {summary}
+        </span>
         <span className="flex-1" />
         <Hint label="Open the upload window">
           <Button type="button" size="icon" variant="ghost" className="size-6" aria-label="Open the upload window" onClick={openUploadWindow}>
@@ -96,9 +89,10 @@ export function UploadPanel() {
         )}
       </div>
       <Hint label={s.file.path}>
-        <span className="text-muted-foreground min-w-0 truncate font-mono text-xs">{s.file.name}</span>
+        <span tabIndex={0} className="text-muted-foreground focus-visible:ring-ring/50 min-w-0 truncate font-mono text-xs outline-none focus-visible:ring-2">{s.file.name}</span>
       </Hint>
-      <ul className="flex flex-col gap-2">
+      {s.next && <span className="text-muted-foreground truncate text-xs">Next: {s.next}</span>}
+      <ul className="-mr-1 flex max-h-60 flex-col gap-2 overflow-y-auto pr-1">
         {rows.map((t) => {
           const st = s.states[t.id]!;
           const known = st.percent !== undefined;
@@ -108,16 +102,18 @@ export function UploadPanel() {
           return (
             <li key={t.id} className="flex flex-col gap-1 text-xs">
               <div className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 truncate font-semibold tracking-wider uppercase">{t.name || t.savedSite}</span>
-                {active && <span className="text-muted-foreground tabular-nums">{known ? `${st.percent}%` : elapsed}</span>}
-                <Hint label={st.message ?? WORD[st.status]}>
+                <Hint label={t.name ? `${t.name} (${t.savedSite})` : t.savedSite}>
+                  <span tabIndex={0} className="focus-visible:ring-ring/50 min-w-0 flex-1 truncate font-semibold tracking-wider uppercase outline-none focus-visible:ring-2">{t.name || t.savedSite}</span>
+                </Hint>
+                {active && <span className="text-muted-foreground shrink-0 whitespace-nowrap tabular-nums">{known ? `${st.percent}%` : elapsed}</span>}
+                <Hint label={st.message ?? UPLOAD_LABEL[st.status].text}>
                   <span>
                     <StatusBadge status={GLYPH[st.status]} />
                   </span>
                 </Hint>
               </div>
               {(active || full || st.status === "checking" || st.status === "failed") && (
-                <div className="bg-border h-1 w-full overflow-hidden" role="progressbar" aria-valuenow={full ? 100 : st.percent} aria-valuemin={0} aria-valuemax={100}>
+                <div className="bg-border h-1 w-full overflow-hidden" role="progressbar" aria-label={`Upload to ${t.name || t.savedSite}`} aria-valuenow={full ? 100 : st.percent} aria-valuemin={0} aria-valuemax={100}>
                   <div
                     className={`${TONE[st.status]} h-full ${active && !known ? "upload-indeterminate w-1/3" : ""}`}
                     style={active && !known ? undefined : { width: full || st.status === "failed" ? "100%" : active ? `${st.percent}%` : "0%" }}

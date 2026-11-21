@@ -3,7 +3,8 @@ import { Minimize2, RotateCcw, Upload } from "lucide-react";
 import { Hint } from "@/components/Hint";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatDuration } from "@/lib/duration";
 import {
   abortCancel,
@@ -20,6 +21,13 @@ import {
 } from "@/lib/uploadStore";
 import { remotePath, type UploadStatus } from "@/lib/winscp";
 
+/** Long paths keep their start and the file name at the end. */
+function middleCut(text: string, max = 56): string {
+  if (text.length <= max) return text;
+  const tail = Math.ceil(max * 0.6);
+  return `${text.slice(0, max - tail - 1)}…${text.slice(-tail)}`;
+}
+
 export type { UploadFile };
 
 export const UPLOAD_LABEL: Record<UploadStatus, { text: string; variant: "default" | "danger" | "neutral" | "warning" }> = {
@@ -32,8 +40,6 @@ export const UPLOAD_LABEL: Record<UploadStatus, { text: string; variant: "defaul
   failed: { text: "Failed", variant: "danger" },
   cancelled: { text: "Cancelled", variant: "warning" },
 };
-const LABEL = UPLOAD_LABEL;
-
 const mb = (n: number): string => `${(n / 1024 / 1024).toFixed(1)} MB`;
 
 /** Upload window: pick targets, then follow each one. The upload itself lives in uploadStore, so it goes on when this is minimized. */
@@ -59,10 +65,10 @@ export function UploadDialog() {
           <DialogTitle>Upload EAR</DialogTitle>
           <DialogDescription>Send the EAR to your servers with WinSCP.</DialogDescription>
         </DialogHeader>
-        <div className="space-y-4 text-xs">
+        <DialogBody className="space-y-4 text-xs">
           <div className="bg-surface-input flex flex-col gap-1 border px-3 py-2">
             <Hint label={file.path}>
-              <span className="min-w-0 truncate font-mono text-sm">{file.name}</span>
+              <span tabIndex={0} className="focus-visible:ring-ring/50 min-w-0 truncate font-mono text-sm outline-none focus-visible:ring-2">{file.name}</span>
             </Hint>
             <span className="text-muted-foreground tabular-nums">
               {file.size !== undefined && `${mb(file.size)} · `}
@@ -70,6 +76,7 @@ export function UploadDialog() {
             </span>
           </div>
 
+          {s.next && <div className="text-muted-foreground">Next: {s.next}</div>}
           {warning && <div className="text-warning break-words">{warning}</div>}
           {setup && <div role="alert" className="text-danger break-words">{setup}</div>}
 
@@ -86,28 +93,27 @@ export function UploadDialog() {
             <ul className="divide-hairline flex flex-col divide-y border">
               {targets.map((t) => {
                 const s = states[t.id];
-                const label = s ? LABEL[s.status] : undefined;
+                const label = s ? UPLOAD_LABEL[s.status] : undefined;
                 const elapsed = s?.status === "uploading" && s.startedAt ? formatDuration(now - s.startedAt) : "";
                 return (
                   <li key={t.id} className="flex flex-col gap-1.5 px-3 py-2">
                     <div className="flex items-center gap-3">
                       {!started && (
-                        <input
-                          type="checkbox"
+                        <Switch
+                          size="sm"
                           aria-label={`Upload to ${t.name || t.savedSite}`}
-                          className="accent-foreground size-3.5 shrink-0"
                           checked={!!ticked[t.id]}
-                          onChange={(e) => tickTarget(t.id, e.target.checked)}
+                          onCheckedChange={(v) => tickTarget(t.id, v)}
                         />
                       )}
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="truncate font-semibold tracking-wider uppercase">{t.name || t.savedSite}</span>
                         <Hint label={`${t.savedSite}:${remotePath(t.remoteDir, file.name)}`}>
-                          <span className="text-muted-foreground truncate font-mono">{remotePath(t.remoteDir, file.name)}</span>
+                          <span tabIndex={0} className="text-muted-foreground focus-visible:ring-ring/50 truncate font-mono outline-none focus-visible:ring-2">{middleCut(remotePath(t.remoteDir, file.name))}</span>
                         </Hint>
                       </span>
                       {label && <Badge variant={label.variant}>{label.text}</Badge>}
-                      {elapsed && <span className="text-muted-foreground tabular-nums">{s?.percent !== undefined ? `${s.percent}% · ` : ""}{elapsed}</span>}
+                      {elapsed && <span className="text-muted-foreground shrink-0 whitespace-nowrap tabular-nums">{s?.percent !== undefined ? `${s.percent}% · ` : ""}{elapsed}</span>}
                       {s?.status === "failed" && !running && (
                         <Button size="xs" variant="outline" onClick={() => retryTargets([t.id])}>
                           <RotateCcw /> Retry
@@ -115,8 +121,8 @@ export function UploadDialog() {
                       )}
                     </div>
                     {s?.status === "uploading" && (
-                      <div className="bg-border h-1 w-full overflow-hidden" role="progressbar" aria-valuenow={s.percent} aria-valuemin={0} aria-valuemax={100}>
-                        <div className={`bg-foreground h-full ${s.percent === undefined ? "w-1/3 animate-pulse" : ""}`} style={s.percent === undefined ? undefined : { width: `${s.percent}%` }} />
+                      <div className="bg-border h-1 w-full overflow-hidden" role="progressbar" aria-label={`Upload to ${t.name || t.savedSite}`} aria-valuenow={s.percent} aria-valuemin={0} aria-valuemax={100}>
+                        <div className={`bg-foreground h-full ${s.percent === undefined ? "upload-indeterminate w-1/3" : ""}`} style={s.percent === undefined ? undefined : { width: `${s.percent}%` }} />
                       </div>
                     )}
                     {s?.status === "asking" && ask?.id === t.id && (
@@ -134,7 +140,7 @@ export function UploadDialog() {
               })}
             </ul>
           )}
-        </div>
+        </DialogBody>
         <DialogFooter>
           {running ? (
             s.confirmCancel ? (
