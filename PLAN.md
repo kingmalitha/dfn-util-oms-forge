@@ -74,13 +74,15 @@ Core → Country → Custom. It has a modern UI and is brokerage-neutral: tier f
   live.json                     pointer + heartbeat of the active run (MCP server)
   settings.json                 settings (defaults, profiles/workspaces with overrides, jdks, mavenHome, buildBase, offline, buildModes, jira, mcp, notifications, ...)
   runs/<yyyyMMdd-HHmmss>/
-    run.json                    (release steps also carry `release`) profile, mode, args, selection, javaVersion, status, tiers (path, head, digest, modules, crashFiles)
-    run.log  core.log  country.log  custom.log
+    run.json                    (release steps also carry `release`) profile, mode, args, selection, javaVersion, status, tiers (log file name, path, head, digest, modules, crashFiles)
+    run.log  <tier>-<mode>.log   (e.g. custom-unit.log, core-fast.log; mode = build mode name slug, or custom / test / rerun; older runs: <tier>.log)
     summary.json                structured result for the MCP server
     crash/<tier>/               collected hs_err / dumpstream files
   releases/<label>-<yyyyMMdd-HHmmss>/
     release.json                type, label, steps (with run folders), decisions, git/version snapshot (branch, HEAD), artifact, tickets, note path
-    evidence-<id>.pdf / .docx   evidence document(s); logs/<n>-<tier>-<mode>.log copies of the step logs; <label>.docx copy of the release note
+    evidence-<id>.pdf / .docx   evidence document(s); <label>.docx copy of the release note
+    runs/<n>-<tier>-<mode>/     full copy of each step run folder (logs, run.json, summary.json, crash/), kept even if the run is pruned
+  audit/<yyyy-MM>.jsonl         append-only audit log, one JSON entry per line (time, category, action, summary, workspace, target, result, detail); never auto-deleted or cleared
   trace.json                    Trace page memory: per workspace and tier, enabled flag and picked branch names
   notes/<id>/note.json          standalone release note drafts (plus the generated .docx)
   .persisted-scope              folders granted by the dialog (tauri-plugin-persisted-scope)
@@ -141,6 +143,27 @@ src-tauri/                        plugin registration, mcp.rs, keyring commands,
 - Release: free-disk-space check (needs a shell permission); evidence zip and surefire XML copy (cut from the spec).
 
 - Release note template mapping (implemented, awaiting try-out, see DONE.md): open ideas are custom delimiters, nested-section rows, a "Open preview in Word" action (needs a shell capability) and per-note-type rows from JIRA fields.
+
+### Next up (agreed 2026-11-21; order: U2, then U4)
+
+#### U2. WinSCP EAR upload
+- Uses the console `WinSCP.com` from the user's WinSCP install. The login (host, user, key/password) stays in the WinSCP saved site;
+  OMS Forge stores only the WinSCP folder and per-workspace **targets** `{name, savedSite, remoteDir, defaultOn}[]` (setting migration needed).
+  Shell capability scoped to `WinSCP.com` only. Recommend an SSH key or a WinSCP master password (one-line hint).
+- **Connection check (doubles as the VPN check):** `open <site> -timeout=5` then `exit`, for each ticked target. A timeout shows
+  "Can't reach server. Are you connected to the VPN?" with Retry. Also catches a bad site name or host key.
+- **Entry points:** Build page result (only after a successful run that built Custom with packaging); a Release **Upload** step;
+  History (warn if the EAR in `target/` is newer than the run).
+- **Flow:** dialog with the EAR (name, version, size, time) and target ticks → check → upload one target after another, with per-target progress.
+  If the file already exists remotely, **ask first** (overwrite or skip) for each target. A failure doesn't stop the other targets; "Retry failed".
+  Uses the `.filepart` transfer, so no half-uploaded EAR is left behind.
+- **Release:** an upload failure **never fails the release**. Only build failures do. Upload results go into `release.json` and the evidence doc
+  as an optional section ("not uploaded" / per-target result). Each result goes to the audit log and a notification.
+
+#### U4. Auto-update
+- `tauri-plugin-updater` (registration only) with an update signing key (private key in a GitHub secret; not Windows code signing).
+- The release workflow also publishes `latest.json`. On startup the app offers "Update to x.y.z", then downloads, verifies and restarts.
+- Until then: bump the version and run the new NSIS installer over the old one (same installer type every time). Data in %APPDATA% is kept.
 
 ### Trace (v1 done, see DONE.md)
 - v3: recent queries list, Jira grouping in Compare (group the missing commits of A by Jira id), MCP `trace_change` tool (read-only).

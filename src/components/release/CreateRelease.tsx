@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { FilePath, KV, OUTCOME, Panel, TYPE_LABEL, releaseDuration } from "./parts";
 import { ReleaseNotePanel } from "./ReleaseNotePanel";
 import { RunSections } from "./RunSections";
+import { ReleaseUpload } from "./ReleaseUpload";
 import { Hint } from "@/components/Hint";
 
 interface Props {
@@ -579,6 +580,7 @@ export function CreateRelease({ settings, rel, running, store, tierKeys, tierLab
                 <FilePath key={f} label="Evidence" path={`${rec.evidenceDir ?? rec.deliveredTo ?? rec.dir}\\${f}`} />
               ))}
               {rec.notePath && <FilePath label="Release note" path={rec.notePath} />}
+              <ReleaseUpload rel={rel} record={rec} settings={settings} />
             </div>
             <div className="space-y-1.5">
               <div className="field-label">Steps</div>

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { DATA_KINDS, clearData, dataInfo, type DataInfo, type DataKind } from "@/lib/appData";
+import { auditSection } from "./AuditGroup";
 import { SectionHead, useSettingsCtx, type SettingsGroupDef } from "./shared";
 
 const CONFIRM_WORD = "confirm";
@@ -169,6 +170,7 @@ export const dataGroup: SettingsGroupDef = {
   id: "data",
   label: "Data",
   sections: [
+    auditSection,
     {
       id: "clear",
       label: "Clear app data",

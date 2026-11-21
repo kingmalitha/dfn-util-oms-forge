@@ -37,6 +37,8 @@ export interface SummaryTier {
   role: string;
   label: string;
   path?: string;
+  /** Log file name in the run folder (absent on older runs: `<tier>.log`). */
+  log?: string;
   status: string;
   exitCode?: number | null;
   durationMs?: number;
@@ -106,6 +108,7 @@ function summaryTier(t: TierResult, label: string, errorLines: readonly string[]
     role: tierRole(t.tier),
     label,
     path: t.path,
+    log: t.log,
     status: t.status,
     exitCode: t.exitCode,
     durationMs: t.durationMs,

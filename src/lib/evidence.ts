@@ -1,12 +1,12 @@
 /** Finishing a release: find and hash the artifact, copy it to the destination, write the evidence documents. */
 import { homeDir, join } from "@tauri-apps/api/path";
-import { copyFile, exists, mkdir, readFile, writeFile } from "@tauri-apps/plugin-fs";
+import { copyFile, exists, mkdir, readDir, readFile, writeFile } from "@tauri-apps/plugin-fs";
 import type { EvidenceData, EvidenceStep, ReleaseOutcome } from "./evidenceDoc";
-import { loadRunLog } from "./history";
+import { loadRunLog, tierLogFile } from "./history";
 import { extractResultBlock, type ResultBlock } from "./resultBlock";
 import { findArtifact, isInside, resolveDestination, type ReleaseRecord, type ReleaseStepRecord } from "./release";
 import { basename, getActiveProfile, profileByName, tierLabel, tierRole, type Profile, type Settings } from "./settings";
-import { runFolderName } from "./runlog";
+import { modeSlug, runFolderName } from "./runlog";
 
 export function formatDur(ms?: number): string {
   if (ms === undefined) return "-";
@@ -102,6 +102,10 @@ export async function buildEvidence(rec: ReleaseRecord, profile: Profile, outcom
     }),
     steps,
     artifact: rec.artifact && { name: rec.artifact.deliveredName, size: formatBytes(rec.artifact.size), sha256: rec.artifact.sha256, path: delivered ?? "(not delivered)" },
+    uploads: (rec.uploads ?? []).map((u) => [
+      u.name || u.site,
+      `${u.status.toUpperCase()} - ${u.site}:${u.remoteDir || "~"} - ${new Date(u.at).toLocaleString()}${u.message ? ` - ${u.message}` : ""}`,
+    ]),
     generatedAt: new Date().toLocaleString(),
   };
 }
@@ -113,9 +117,61 @@ export async function uniqueName(dir: string, name: string, at: number): Promise
   return dot > 0 ? `${name.slice(0, dot)}-${stamp}${name.slice(dot)}` : `${name}-${stamp}`;
 }
 
+/** Copy a folder recursively (files and subfolders). */
+async function copyDir(src: string, dest: string): Promise<void> {
+  await mkdir(dest, { recursive: true });
+  for (const e of await readDir(src)) {
+    const from = await join(src, e.name);
+    const to = await join(dest, e.name);
+    if (e.isDirectory) await copyDir(from, to);
+    else await copyFile(from, to);
+  }
+}
+
+/** Step name inside a release: `<n>-<tier>-<mode-slug>`. */
+const stepFolder = (s: ReleaseStepRecord): string => `${s.index + 1}-${s.tier}-${modeSlug(s.modeName || s.modeId)}`;
+
+/**
+ * Copy each step's whole run folder (logs, run.json, summary.json, crash files) into <release>/runs/<n>-<tier>-<mode>/,
+ * so the release keeps its builds when History prunes the originals. A failure is logged, never fatal.
+ */
+async function copyStepRuns(rec: ReleaseRecord): Promise<void> {
+  for (const s of rec.steps) {
+    if (!s.runDir) continue;
+    try {
+      if (await exists(s.runDir)) await copyDir(s.runDir, await join(rec.dir, "runs", stepFolder(s)));
+    } catch (e) {
+      console.error("release run copy failed", s.runDir, e);
+    }
+  }
+}
+
+/**
+ * Write the evidence documents again for a finished release (after an upload, so the Upload section is current).
+ * Overwrites the files in the release folder and in the delivered evidence folder. Never throws.
+ */
+export async function refreshEvidence(rec: ReleaseRecord, settings: Settings): Promise<void> {
+  if (!rec.evidence?.length) return;
+  try {
+    const profile = profileByName(settings, rec.profile) ?? getActiveProfile(settings);
+    const clean = rec.steps.every((s) => s.status === "passed");
+    const outcome: ReleaseOutcome = rec.error ? "NOT RELEASED" : clean ? "RELEASED" : "RELEASED WITH FAILURES";
+    const data = await buildEvidence(rec, profile, outcome, rec.deliveredTo && rec.artifact ? `${rec.deliveredTo}\\${rec.artifact.deliveredName}` : undefined);
+    const { renderDocx, renderPdf } = await import("./evidenceDoc");
+    for (const name of rec.evidence) {
+      const bytes = name.endsWith(".pdf") ? renderPdf(data) : name.endsWith(".docx") ? await renderDocx(data) : null;
+      if (!bytes) continue;
+      await writeFile(await join(rec.dir, name), bytes);
+      if (rec.evidenceDir) await writeFile(await join(rec.evidenceDir, name), bytes).catch((e) => console.error("evidence copy failed", e));
+    }
+  } catch (e) {
+    console.error("evidence refresh failed", e);
+  }
+}
+
 /**
  * Last stage of a release, after all steps ran: copy the EAR to the destination, write the evidence documents
- * (app data and destination) and the step logs. Sets `artifact`, `deliveredTo`, `evidence`, `error` and the final status
+ * (app data and destination) and the step run folders (copied into the release record). Sets `artifact`, `deliveredTo`, `evidence`, `error` and the final status
  * on `rec`; never throws (a failure is recorded in `rec.error` and the status becomes "failed").
  */
 export async function finalizeRelease(rec: ReleaseRecord, settings: Settings): Promise<void> {
@@ -139,6 +195,8 @@ export async function finalizeRelease(rec: ReleaseRecord, settings: Settings): P
     rec.error = `Artifact delivery failed: ${msg(e)}`;
   }
 
+  await copyStepRuns(rec);
+
   const clean = rec.steps.every((s) => s.status === "passed");
   const outcome: ReleaseOutcome = rec.error ? "NOT RELEASED" : clean ? "RELEASED" : "RELEASED WITH FAILURES";
   try {
@@ -148,8 +206,6 @@ export async function finalizeRelease(rec: ReleaseRecord, settings: Settings): P
     const { renderDocx, renderPdf } = await import("./evidenceDoc");
     if (cfg.formats.includes("pdf")) files.push({ name: `evidence-${rec.id}.pdf`, bytes: renderPdf(data) });
     if (cfg.formats.includes("docx")) files.push({ name: `evidence-${rec.id}.docx`, bytes: await renderDocx(data) });
-    const logsDir = await join(rec.dir, "logs");
-    await mkdir(logsDir, { recursive: true });
     for (const f of files) await writeFile(await join(rec.dir, f.name), f.bytes);
     // Delivered layout: <dest>\<label>\evidence\ holds the evidence documents and the step logs.
     const evDir = rec.deliveredTo ? await join(rec.deliveredTo, "evidence") : "";
@@ -159,11 +215,10 @@ export async function finalizeRelease(rec: ReleaseRecord, settings: Settings): P
     }
     for (const s of rec.steps) {
       if (!s.runDir) continue;
-      const src = await join(s.runDir, `${s.tier}.log`);
+      if (!evDir) continue;
+      const src = await tierLogFile(s.runDir, s.tier);
       if (!(await exists(src))) continue;
-      const name = `${s.index + 1}-${s.tier}-${s.modeId}.log`;
-      await copyFile(src, await join(logsDir, name));
-      if (evDir) await writeFile(await join(evDir, name), await readFile(src));
+      await writeFile(await join(evDir, `${stepFolder(s)}.log`), await readFile(src));
     }
     rec.evidence = files.map((f) => f.name);
     rec.evidenceDir = evDir || undefined;

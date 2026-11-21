@@ -1,6 +1,7 @@
 /** MCP tools: read-only build feedback plus request_build (user approval in the app) and cancel_build. */
 import { join } from "@tauri-apps/api/path";
 import { readTextFile } from "@tauri-apps/plugin-fs";
+import { audit } from "../audit";
 import { readModules } from "../pom";
 import { selectedTiers, type TierResult, type TierSelection } from "../runner";
 import { basename, getActiveProfile, tierRole, TIER_KEYS, type Settings, type TierKey } from "../settings";
@@ -122,7 +123,16 @@ async function requestBuild(a: Record<string, any>, host: ToolHost): Promise<Too
   if (!s.mcp.autoApprove && !allowActive()) {
     void bringToFront(`Claude requests ${modeName} build of ${tierText}`);
     const d = await askApproval({ mode: modeName, tiers: tierText, modules: picked.join(", "), reason });
+    audit({
+      category: "mcp",
+      action: d === "deny" ? "deny" : "approve",
+      summary: `${d === "deny" ? "Denied" : d === "approve30" ? "Approved for 30 minutes" : "Approved"} a Claude request for a ${modeName} build of ${tierText}`,
+      workspace: profile.name,
+      result: d === "deny" ? "denied" : "ok",
+    });
     if (d === "deny") return msg("denied by user", "denied");
+  } else {
+    audit({ category: "mcp", action: "approve", summary: `Auto-approved a Claude request for a ${modeName} build of ${tierText}`, workspace: profile.name, result: "ok", detail: s.mcp.autoApprove ? "auto-approve is on" : "allowed for 30 minutes" });
   }
 
   claudeBuild = true;

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { audit } from "./audit";
 import { LogStore } from "./logstore";
 import { pruneRuns } from "./history";
 import { notifyRunFinished } from "./notify";
 import { RunRecorder } from "./runlog";
-import { createRun, verifyJava, type BuildRun, type RunResult, type TierResult, type TierSelection } from "./runner";
-import { getActiveProfile, getProfileJdk, loadSettings, saveSettings, tierLabel, TIER_KEYS, type Settings, type TierKey } from "./settings";
-import { CUSTOM_MODE, TEST_MODE, type BuildMode } from "./maven";
+import { createRun, selectedTiers, verifyJava, type BuildRun, type RunResult, type TierResult, type TierSelection } from "./runner";
+import { getActiveProfile, getProfileJdk, loadSettings, saveSettings, tierLabel, tierRole, TIER_KEYS, type Settings, type TierKey } from "./settings";
+import { CUSTOM_MODE, TEST_MODE, findMode, type BuildMode } from "./maven";
 import { runChecks, type CheckReport } from "./versionCheck";
 
 export interface StartOptions {
@@ -109,6 +110,7 @@ export function useBuild() {
       const recorder = new RunRecorder({
         profile: getActiveProfile(settings).name,
         mode: o.mode,
+        modeName: findMode(settings, o.mode)?.name,
         customArgs: o.mode === CUSTOM_MODE || o.mode === TEST_MODE ? o.customArgs : undefined,
         selection: o.selection,
         skipPackaging: o.skipPackaging || undefined,
@@ -126,6 +128,11 @@ export function useBuild() {
         // Keep building even if persistence is unavailable.
         setError(`Run log folder could not be created: ${e instanceof Error ? e.message : String(e)}`);
       }
+      // A release logs itself; only stand-alone builds get their own entries.
+      const wsName = getActiveProfile(settings).name;
+      const modeText = findMode(settings, o.mode)?.name ?? o.mode;
+      const tierText = selectedTiers(o.selection).map(tierRole).join(", ");
+      if (!o.release) audit({ category: "build", action: "start", summary: `Build started: ${modeText} on ${tierText}`, workspace: wsName, target: recorder.dir || undefined, result: "ok" });
       const run = createRun(settings, {
         ...o,
         runDir: recorder.dir || undefined,
@@ -143,6 +150,16 @@ export function useBuild() {
         const res = await run.start();
         if (res.javaVersion) recorder.setJava(res.javaVersion);
         setResult(res);
+        if (!o.release) {
+          audit({
+            category: "build",
+            action: "finish",
+            summary: `Build ${res.status}: ${modeText} on ${tierText}`,
+            workspace: wsName,
+            target: recorder.dir || undefined,
+            result: res.status === "passed" ? "ok" : res.status,
+          });
+        }
         await recorder.finish(res);
         // A release sends one notification at its end instead of one per step.
         if (settings.notifyOnFinish && !o.release) void notifyRunFinished(res, o.selection, Date.now() - startedAt);

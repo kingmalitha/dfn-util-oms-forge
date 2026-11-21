@@ -25,6 +25,7 @@ import { resolveM2Repo } from "@/lib/versionCheck";
 import type { Settings } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 import { Hint } from "@/components/Hint";
+import { audit } from "@/lib/audit";
 
 interface Props {
   settings: Settings;
@@ -160,17 +161,27 @@ export function ArtifactsPage({ settings, busy, onSave }: Props) {
     setError("");
     const failed: string[] = [];
     const gone = new Set<string>();
+    let freed = 0;
     for (const g of confirm) {
       for (const d of g.dirs) {
         setProgress(`Deleting ${d.path}`);
         try {
           await removeVersionDir(d.path, scan.root);
           gone.add(d.path);
+          freed += d.bytes;
         } catch (e) {
           failed.push(msg(e));
         }
       }
     }
+    audit({
+      category: "cleanup",
+      action: "delete",
+      summary: `Deleted ${gone.size} artifact folder${gone.size === 1 ? "" : "s"} from the Maven repository, freeing ${formatSize(freed)}${failed.length ? `; ${failed.length} not deleted` : ""}`,
+      target: scan.root,
+      result: failed.length === 0 ? "ok" : "failed",
+      detail: failed.length ? failed.slice(0, 3).join("; ") : undefined,
+    });
     const left = scan.versions.flatMap((g) => g.dirs).filter((d) => !gone.has(d.path));
     const next = groupByVersion(left);
     const updated = { ...scan, total: left.reduce((n, d) => n + d.bytes, 0), versions: next };

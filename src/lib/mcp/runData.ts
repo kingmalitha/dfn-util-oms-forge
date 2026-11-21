@@ -50,6 +50,7 @@ function fromRunJson(id: string, dir: string, j: any): RunSummary | null {
     role: String(t.tier).toUpperCase(),
     label: String(t.tier),
     path: t.path,
+    log: t.log,
     status: t.status,
     exitCode: t.exitCode,
     durationMs: t.durationMs,
@@ -173,7 +174,7 @@ export function failures(s: RunSummary) {
       reason: t.reason,
       crashed: t.crashed || undefined,
       errors: t.errors,
-      log: `${s.dir}\\${t.tier}.log`,
+      log: `${s.dir}\\${t.log ?? `${t.tier}.log`}`,
     }));
 }
 

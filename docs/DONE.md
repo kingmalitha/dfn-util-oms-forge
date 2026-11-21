@@ -413,3 +413,15 @@ C3 (offline fallback) and C4 (automatic smart build from `git diff`) were remove
 ## Tests page steps (implemented, awaiting try-out)
 
 - [x] Tests page uses the shared `Stepper`: SELECT (run form, class browser, re-run failed bar), OUTPUT (full-height log kept mounted, status line with tier, elapsed time and Stop through the app confirm dialog), RESULTS (failed tests with re-run outcomes, then tier/module bars and slowest tests; empty state before a run). A run start on the Tests page opens OUTPUT, a finished run opens RESULTS; step kept in sessionStorage `omsforge.testsStep`. `Stepper` gained an optional `badge` (danger text, e.g. "3 failed").
+
+## Run files and release copies (implemented, awaiting try-out)
+
+- [x] `RevealButton` (PathText.tsx, "Show in Explorer"; error shown in its tooltip) next to the copy button on the History run folder and release folder rows and on `FilePath` (release folder and evidence paths).
+- [x] Tier logs are named `<tier>-<mode>.log` (mode name slug; `custom`, `test`, `rerun` for custom args, single tests and failed re-runs). The name is stored in `run.json` (`tiers[].log`) and `summary.json`; every reader falls back to the old `<tier>.log` through `tierLogFile` (history.ts). MCP package kept in step.
+- [x] A release keeps a full copy of each step run folder in `<release>/runs/<n>-<tier>-<mode>/` (always, even if evidence or delivery fails; a copy failure is only logged). The old `logs/` copy is gone; the delivered `evidence\` folder still gets the step logs, named `<n>-<tier>-<mode>.log`. History step rows still open the original run.
+
+## Audit log (implemented, awaiting try-out)
+
+- [x] `src/lib/audit.ts`: `audit(entry)` appends one JSON line to `<appData>/audit/<yyyy-MM>.jsonl` (writes serialized, never throws); `loadAudit` reads newest first and skips bad lines. Every entry has a category: build, release, git, cleanup, mcp, upload (reserved for the WinSCP upload), settings, secrets. Never auto-deleted; Settings > Data cannot clear it.
+- [x] Hooks: git write actions in `runGitAction` (incl. blocked, as denied); Maven repository deletes (one entry per confirmed batch); MCP approve/deny/auto-approve and server start/stop; stand-alone build start/finish (a release logs itself, not its steps); release start/finish; settings saved and workspace added/deleted; secret set/remove (name only).
+- [x] Settings > Data > Audit log: dense table with category chips, result, month and text filters, details in a hint, and a button to open the audit folder.

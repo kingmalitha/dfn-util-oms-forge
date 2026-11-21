@@ -24,13 +24,16 @@ import { McpApprovalDialog } from "@/components/McpApprovalDialog";
 import { VersionDialog } from "@/components/VersionDialog";
 import { WorkspaceWizard } from "@/components/WorkspaceWizard";
 import { CommandPalette, type PaletteCommand } from "@/components/CommandPalette";
-import { CopyButton } from "@/components/PathText";
+import { CopyButton, RevealButton } from "@/components/PathText";
+import { UploadEarButton } from "@/components/UploadEarButton";
+import { findEar } from "@/lib/winscp";
 import { StatusBadge } from "@/components/status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
+import { audit } from "@/lib/audit";
 import { useBuild, type StartOptions } from "@/lib/useBuild";
 import { useRelease } from "@/lib/useRelease";
 import { useMcpServer } from "@/lib/mcp/useMcpServer";
@@ -40,10 +43,10 @@ import { checkUpstream, collectOutcomes, failuresByTier, itModeArgs, itTierArgs,
 import { listRuns, type RunRecord } from "@/lib/history";
 import { selectedTiers, type TierSelection } from "@/lib/runner";
 import { reportHasProblems } from "@/lib/versionCheck";
-import { getActiveProfile, tierLabel, tierPath, tierRole, type TierKey } from "@/lib/settings";
+import { getActiveProfile, isIntegrationEnabled, tierLabel, tierPath, tierRole, type TierKey } from "@/lib/settings";
 import { CUSTOM_MODE, TEST_MODE, buildMavenArgs, formatCommand, modeArgsText, perfArgsFor, splitArgs, type BuildMode } from "@/lib/maven";
 import { hideSplash, showSplashError } from "@/lib/splash";
-import { dispatchLogAction, focusById } from "@/lib/uiBus";
+import { dispatchLogAction, focusById, onOpenApp } from "@/lib/uiBus";
 import { cn } from "@/lib/utils";
 import { Hint } from "@/components/Hint";
 
@@ -82,6 +85,7 @@ function App() {
     setIntegrationRequest(p === "integrations" && detail ? (r) => ({ id: detail, n: (r?.n ?? 0) + 1 }) : undefined);
     setPage(p);
   }, []);
+  useEffect(() => onOpenApp((id) => navigate("integrations", id)), [navigate]);
   const [now, setNow] = useState(Date.now());
   const [dialog, setDialog] = useState<"prerun" | "details" | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
@@ -255,6 +259,12 @@ function App() {
       perfArgsFor(profile.tiers[k], { skipPackaging, modules: moduleSel[k], alsoMake }),
     );
   const previews = Object.fromEntries(b.tierKeys.map((k) => [k, formatCommand(previewArgs(k))])) as Record<TierKey, string>;
+  // The EAR is fresh after a passed run that built Custom with packaging (not a test run, not skipping packaging, not a module subset).
+  const customRun = b.result?.tiers.find((t) => t.tier === "custom");
+  const earFresh =
+    !!b.settings && !b.running && b.result?.status === "passed" && customRun?.status === "passed" && !!b.ranOptions && !b.ranOptions.skipPackaging &&
+    !b.ranOptions.argsOverride && b.ranOptions.mode !== TEST_MODE && !(b.ranOptions.modules?.custom?.length ?? 0) && isIntegrationEnabled(b.settings, "winscp");
+  const earSince = customRun?.startedAt ?? 0;
   const ranMode = b.ranOptions?.mode ?? activeMode;
   const rerunModeArgs = ranMode === CUSTOM_MODE || ranMode === TEST_MODE ? splitArgs(b.ranOptions?.customArgs ?? "").join(" ") : modeArgsText(b.settings, ranMode);
   // Labels and paths come from profile data, never hard-coded.
@@ -639,7 +649,7 @@ function App() {
         {page === "settings" ? (
           <SettingsPage settings={b.settings} onSave={b.updateSettings} tabRequest={settingsTab} busy={b.running || rel.live} />
         ) : page === "history" ? (
-          <HistoryPage settings={b.settings} liveDir={running ? b.runDir : ""} liveRelease={rel.live ? (rel.record?.id ?? "") : ""} onRerun={rerun} busy={b.running} />
+          <HistoryPage settings={b.settings} liveDir={running ? b.runDir : ""} liveRelease={rel.live ? (rel.record?.id ?? "") : ""} onRerun={rerun} busy={b.running} onOpenApps={() => navigate("integrations", "winscp")} />
         ) : page === "release" ? (
           <ReleasePage
             settings={b.settings}
@@ -825,7 +835,20 @@ function App() {
                         </Hint>
                         <span className="flex shrink-0 items-center gap-2">
                           <CopyButton text={b.runDir} label="Copy run folder path" />
-                          {!b.running && <ExportZipButton dir={b.runDir} />}
+                          <RevealButton path={b.runDir} label="Show run folder in Explorer" />
+                          {!b.running && <ExportZipButton dir={b.runDir} iconOnly />}
+                          {earFresh && (
+                            <UploadEarButton
+                              iconOnly
+                              settings={b.settings}
+                              profile={profile}
+                              onOpenApps={() => navigate("integrations", "winscp")}
+                              resolve={async () => {
+                                const f = await findEar(profile, earSince);
+                                return f ? { file: f } : { error: "No fresh EAR was found in the Custom tier." };
+                              }}
+                            />
+                          )}
                         </span>
                       </>
                     )}
@@ -1009,6 +1032,7 @@ function App() {
         settings={b.settings}
         onCreate={(rec) => {
           setModuleSel({});
+          audit({ category: "settings", action: "add", summary: `Workspace ${rec.name || "(unnamed)"} added`, workspace: rec.name, result: "ok" });
           void b.updateSettings({ profiles: [...b.settings!.profiles, rec], activeProfileId: rec.id });
         }}
       />

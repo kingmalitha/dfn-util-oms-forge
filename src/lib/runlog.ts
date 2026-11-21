@@ -1,6 +1,6 @@
 import { appDataDir, join } from "@tauri-apps/api/path";
 import { mkdir, writeTextFile } from "@tauri-apps/plugin-fs";
-import type { BuildMode } from "./maven";
+import { CUSTOM_MODE, TEST_MODE, type BuildMode } from "./maven";
 import type { RunResult, TierResult, TierSelection, LogStream } from "./runner";
 import { TIER_KEYS, type TierKey } from "./settings";
 import { LIVE_FILE, SUMMARY_FILE, buildSummary } from "./summary";
@@ -17,9 +17,16 @@ export function runFolderName(d = new Date()): string {
   );
 }
 
+/** File-name part of a mode name: lowercased, non-alphanumerics to '-', trimmed. */
+export function modeSlug(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "build";
+}
+
 export interface RunMeta {
   profile: string;
   mode: BuildMode;
+  /** Display name of the mode (settings), used for the log file names. */
+  modeName?: string;
   customArgs?: string;
   selection: TierSelection;
   /** True when the run left out the tiers' skip modules. */
@@ -42,7 +49,7 @@ const HEARTBEAT_TICKS = 10;
 const MAX_ERROR_LINES = 400;
 
 /**
- * Persists one run to <appData>/runs/<yyyyMMdd-HHmmss>/: per-tier `<tier>.log`
+ * Persists one run to <appData>/runs/<yyyyMMdd-HHmmss>/: per-tier `<tier>-<mode>.log`
  * (appended in batches), `run.json` (written at start and at the end).
  * Run-level lines (tier = null) go to `run.log`.
  */
@@ -85,7 +92,7 @@ export class RunRecorder {
       if (!errs) this.errorLines.set(tier, (errs = []));
       if (errs.length < MAX_ERROR_LINES) errs.push(line);
     }
-    const file = `${tier ?? "run"}.log`;
+    const file = tier ? this.logName(tier) : "run.log";
     let buf = this.pending.get(file);
     if (!buf) this.pending.set(file, (buf = []));
     buf.push(line);
@@ -95,7 +102,15 @@ export class RunRecorder {
     this.javaVersion = v;
   }
 
-  tier(r: TierResult): void {
+  /** `<tier>-<mode>.log`; failed re-runs, single tests and custom args get "rerun", "test" and "custom". */
+  private logName(tier: TierKey): string {
+    const m = this.meta;
+    const slug = m.kind === "failed-rerun" ? "rerun" : m.mode === CUSTOM_MODE || m.mode === TEST_MODE ? m.mode : modeSlug(m.modeName || m.mode);
+    return `${tier}-${slug}.log`;
+  }
+
+  tier(res: TierResult): void {
+    const r = { ...res, log: this.logName(res.tier) };
     const i = this.tiers.findIndex((t) => t.tier === r.tier);
     if (i >= 0) this.tiers[i] = r;
     else this.tiers.push(r);

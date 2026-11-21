@@ -26,3 +26,17 @@ export function focusById(id: string): void {
   };
   setTimeout(tick, 50);
 }
+
+const APP_EVENT = "forge:open-app";
+
+/** Ask the shell to open an Apps page detail (for example "winscp"), from anywhere without prop drilling. */
+export function dispatchOpenApp(id: string): void {
+  window.dispatchEvent(new CustomEvent<string>(APP_EVENT, { detail: id }));
+}
+
+/** Listen for open-app requests; returns the unsubscribe function. */
+export function onOpenApp(handler: (id: string) => void): () => void {
+  const l = (e: Event) => handler((e as CustomEvent<string>).detail);
+  window.addEventListener(APP_EVENT, l);
+  return () => window.removeEventListener(APP_EVENT, l);
+}

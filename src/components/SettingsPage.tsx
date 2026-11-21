@@ -7,6 +7,7 @@ import { verifyJava } from "@/lib/runner";
 import { clearPath, resolveRecord, setPath, type Jdk, type ProfileRecord, type Settings } from "@/lib/settings";
 import { SettingsNav } from "@/components/settings/SettingsNav";
 import { WorkspaceWizard } from "@/components/WorkspaceWizard";
+import { audit } from "@/lib/audit";
 import { DEFAULT_GROUP, SETTINGS_GROUPS, sectionDomId } from "@/components/settings/registry";
 import { DEFAULTS_SCOPE, SettingsContext, type JdkCheck, type SettingsCtx } from "@/components/settings/shared";
 
@@ -152,6 +153,7 @@ export function SettingsPage({ settings, onSave, tabRequest, busy = false }: Pro
   const save = async () => {
     setErr("");
     try {
+      const before = settings.profiles;
       await onSave({
         jdks: draft.jdks,
         defaults: draft.defaults,
@@ -172,6 +174,9 @@ export function SettingsPage({ settings, onSave, tabRequest, busy = false }: Pro
         git: draft.git,
         ide: draft.ide,
       });
+      audit({ category: "settings", action: "save", summary: "Settings changed", result: "ok" });
+      for (const p of draft.profiles) if (!before.some((b) => b.id === p.id)) audit({ category: "settings", action: "add", summary: `Workspace ${p.name || "(unnamed)"} added`, workspace: p.name, result: "ok" });
+      for (const p of before) if (!draft.profiles.some((d) => d.id === p.id)) audit({ category: "settings", action: "delete", summary: `Workspace ${p.name || "(unnamed)"} deleted`, workspace: p.name, result: "ok" });
       justSaved.current = true;
       setSaved(true);
     } catch (e) {

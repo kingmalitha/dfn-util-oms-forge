@@ -172,6 +172,29 @@ export function defaultRelease(): ReleaseConfig {
   };
 }
 
+/** One place an EAR can be uploaded to: a WinSCP saved site and a folder on it (the login stays in WinSCP). */
+export interface UploadTarget {
+  id: string;
+  name: string;
+  /** Name of the saved site in WinSCP (may include its folder, e.g. "Servers/UAT"). */
+  savedSite: string;
+  /** Folder on the server; empty means the login folder. */
+  remoteDir: string;
+  /** Ticked by default in the upload dialog. */
+  defaultOn: boolean;
+}
+
+export interface UploadConfig {
+  targets: UploadTarget[];
+}
+
+/** WinSCP install: only the folder is stored (no credentials). */
+export interface WinscpConfig {
+  folder: string;
+}
+
+export const DEFAULT_WINSCP_FOLDER = "C:\Program Files (x86)\WinSCP";
+
 /**
  * The resolved ("legacy shaped") profile every consumer works with: the shared defaults with the
  * workspace's overrides applied (see `resolveProfile`). It is never stored.
@@ -186,6 +209,7 @@ export interface Profile {
   baseBranch: string;
   tiers: Record<TierKey, TierConfig>;
   release: ReleaseConfig;
+  uploads: UploadConfig;
 }
 
 /** The overridable part of a tier. */
@@ -198,6 +222,7 @@ export interface ProfileDefaults {
   baseBranch: string;
   tiers: Record<TierKey, TierDefaults>;
   release: ReleaseConfig;
+  uploads: UploadConfig;
 }
 
 /** Objects merge key by key; arrays and primitives are replaced as a whole. */
@@ -289,6 +314,8 @@ export interface Settings {
   ide: IdeConfig;
   /** Integrations switched on/off by id. A missing id means on. MCP is not here: its switch is mcp.enabled. */
   integrations: { enabled: Record<string, boolean> };
+  /** WinSCP install folder (EAR upload). */
+  winscp: WinscpConfig;
 }
 
 export const DEFAULT_JDK: Jdk = {
@@ -327,6 +354,7 @@ export function defaultProfileDefaults(jdkId = DEFAULT_JDK.id): ProfileDefaults 
     baseBranch: "",
     tiers: { core: tier(), country: tier(), custom: tier() },
     release: defaultRelease(),
+    uploads: { targets: [] },
   };
 }
 
@@ -389,6 +417,7 @@ export const DEFAULT_SETTINGS: Settings = {
   git: { blocked: DEFAULT_GIT_BLOCKED, seen: GIT_ACTION_IDS },
   mcp: { enabled: false, port: 47821, autoApprove: false, serverPath: "" },
   integrations: { enabled: {} },
+  winscp: { folder: DEFAULT_WINSCP_FOLDER },
   // Replaced by detection (VS Code on PATH) the first time settings load without an ide value.
   ide: { kind: "none" },
 };
@@ -511,6 +540,19 @@ function normalizeRelease(r: StoredProfile["release"], profileId?: string): Rele
   };
 }
 
+function normalizeUploads(u: unknown): UploadConfig {
+  const list = isPlain(u) && Array.isArray(u.targets) ? (u.targets as unknown[]) : [];
+  return {
+    targets: list.filter(isPlain).map((t) => ({
+      id: typeof t.id === "string" && t.id ? t.id : crypto.randomUUID(),
+      name: typeof t.name === "string" ? t.name : "",
+      savedSite: typeof t.savedSite === "string" ? t.savedSite : "",
+      remoteDir: typeof t.remoteDir === "string" ? t.remoteDir : "",
+      defaultOn: typeof t.defaultOn === "boolean" ? t.defaultOn : true,
+    })),
+  };
+}
+
 export function normalizeProfile(p: StoredProfile): Profile {
   const root = p.root ?? "";
   const seed = (k: TierKey) => (p.id === SFC_PROFILE.id ? [...SFC_SKIP_MODULES[k]] : []);
@@ -532,6 +574,8 @@ export function normalizeProfile(p: StoredProfile): Profile {
       custom: normalizeTier(p.tiers?.custom, root, seed("custom")),
     },
     release: normalizeRelease(p.release, p.id),
+    // Migration: workspaces stored before the WinSCP upload have no targets.
+    uploads: normalizeUploads(p.uploads),
   };
 }
 
@@ -585,6 +629,7 @@ function extractDefaults(p: Profile): ProfileDefaults {
     baseBranch: p.baseBranch,
     tiers: { core: tier("core"), country: tier("country"), custom: tier("custom") },
     release: p.release,
+    uploads: p.uploads,
   };
 }
 
@@ -708,6 +753,8 @@ export function normalizeSettings(raw: StoredSettings | undefined): Settings {
         Object.entries(raw.integrations?.enabled ?? {}).filter(([id, v]) => id !== "mcp" && typeof v === "boolean"),
       ) as Record<string, boolean>,
     },
+    // Migration: settings stored before the WinSCP upload get the usual install folder.
+    winscp: { folder: typeof raw.winscp?.folder === "string" && raw.winscp.folder.trim() ? raw.winscp.folder : d.winscp.folder },
   };
 }
 
@@ -756,6 +803,7 @@ export function resolveRecord(defaults: ProfileDefaults, rec: ProfileRecord): Pr
     baseBranch: m.baseBranch,
     tiers: { core: tier("core"), country: tier("country"), custom: tier("custom") },
     release: m.release,
+    uploads: m.uploads,
   };
 }
 

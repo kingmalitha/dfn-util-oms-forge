@@ -1,6 +1,7 @@
 import { useEffect, type MutableRefObject } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { audit } from "../audit";
 import { handleRpc } from "./protocol";
 import { setMcpStatus } from "./store";
 import type { ToolHost } from "./tools";
@@ -25,6 +26,7 @@ export function useMcpServer(enabled: boolean, port: number, host: MutableRefObj
       return;
     }
     let cancelled = false;
+    let started = false;
     let unlisten: (() => void) | undefined;
     setMcpStatus("starting");
     (async () => {
@@ -45,14 +47,18 @@ export function useMcpServer(enabled: boolean, port: number, host: MutableRefObj
       await ensureToken();
       if (cancelled) return;
       await invoke("mcp_start", { port });
+      started = true;
+      audit({ category: "mcp", action: "start", summary: `MCP server started on port ${port}`, target: `127.0.0.1:${port}`, result: "ok" });
       if (!cancelled) setMcpStatus("listening");
     })().catch((e) => {
+      audit({ category: "mcp", action: "start", summary: "MCP server could not start", target: `127.0.0.1:${port}`, result: "failed", detail: msg(e) });
       if (!cancelled) setMcpStatus("error", msg(e));
     });
     return () => {
       cancelled = true;
       unlisten?.();
       void invoke("mcp_stop").catch(() => {});
+      if (started) audit({ category: "mcp", action: "stop", summary: "MCP server stopped", result: "ok" });
     };
   }, [enabled, port, host]);
 }

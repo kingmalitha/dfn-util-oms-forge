@@ -25,6 +25,8 @@ export interface TierResult {
   exitCode?: number | null;
   /** Short failure reason (Maven's failed goal, or a spawn/preflight error). */
   reason?: string;
+  /** Log file name in the run folder (`<tier>-<mode>.log`; absent on older runs, which used `<tier>.log`). */
+  log?: string;
   /** Absolute tier folder the command ran in. */
   path?: string;
   /** The command line that was run, for display. */

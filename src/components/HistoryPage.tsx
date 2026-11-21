@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ChevronDown, ChevronRight, Coffee, History, RefreshCw, RotateCcw, Rocket, Trash2 } from "lucide-react";
 import { BuildTrendChart } from "@/components/BuildTrendChart";
 import { ExportZipButton } from "@/components/ExportZipButton";
-import { CopyButton } from "@/components/PathText";
+import { UploadEarButton } from "@/components/UploadEarButton";
+import { findEar } from "@/lib/winscp";
+import { CopyButton, RevealButton } from "@/components/PathText";
 import { StatusBadge, STATUS_TONE } from "@/components/status";
 import { SlowestTests, TestModuleBars, TestTierBars } from "@/components/TestCharts";
 import { RerunFailedBar } from "@/components/RerunFailed";
@@ -35,6 +37,8 @@ interface Props {
   onRerun: (run: RunRecord) => string | null;
   /** A run is going: "Rerun same" is disabled. */
   busy?: boolean;
+  /** Open the WinSCP page of Apps. */
+  onOpenApps?: () => void;
 }
 
 const COLS = "grid grid-cols-[10rem_minmax(6rem,1fr)_6rem_9rem_repeat(3,4.5rem)_6rem_8rem_6.5rem] items-center gap-3 px-4";
@@ -69,7 +73,7 @@ function runDuration(r: RunRecord): number | undefined {
 }
 
 /** Saved runs: a dense table, and a detail view with the saved logs. */
-export function HistoryPage({ settings, liveDir, liveRelease = "", onRerun, busy }: Props) {
+export function HistoryPage({ settings, liveDir, liveRelease = "", onRerun, busy, onOpenApps }: Props) {
   const [runs, setRuns] = useState<RunRecord[] | null>(null);
   const [releases, setReleases] = useState<ReleaseRecord[]>([]);
   const [error, setError] = useState("");
@@ -106,6 +110,7 @@ export function HistoryPage({ settings, liveDir, liveRelease = "", onRerun, busy
         onBack={() => setSelected(null)}
         onRerun={onRerun}
         busy={busy}
+        onOpenApps={onOpenApps}
         onDeleted={() => {
           setSelected(null);
           void refresh();
@@ -323,6 +328,7 @@ function ReleaseRow({ rec, runs, onOpenRun }: { rec: ReleaseRecord; runs: RunRec
               </span>
             </Hint>
             <CopyButton text={rec.dir} label="Copy release folder path" />
+            <RevealButton path={rec.dir} label="Show release folder in Explorer" />
           </div>
         </div>
       )}
@@ -452,15 +458,20 @@ interface DetailProps {
   onBack: () => void;
   onRerun: (run: RunRecord) => string | null;
   busy?: boolean;
+  onOpenApps?: () => void;
   onDeleted: () => void;
 }
 
-function RunDetail({ run, allRuns, settings, onBack, onRerun, busy, onDeleted }: DetailProps) {
+function RunDetail({ run, allRuns, settings, onBack, onRerun, busy, onOpenApps, onDeleted }: DetailProps) {
   const [store, setStore] = useState<LogStore | null>(null);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const uploadProfile = profileByName(settings, run.profile) ?? getActiveProfile(settings);
+  // Only a passed run that built Custom with packaging made an EAR.
+  const builtEar =
+    run.status === "passed" && run.tiers.custom?.status === "passed" && !run.skipPackaging && !run.argsOverride && run.mode !== TEST_MODE && !(run.modules?.custom?.length ?? 0);
 
   // Logs are read only when the detail opens, one tier file at a time.
   useEffect(() => {
@@ -524,6 +535,19 @@ function RunDetail({ run, allRuns, settings, onBack, onRerun, busy, onDeleted }:
             </Button>
           </Hint>
           <ExportZipButton run={run} />
+          {builtEar && (
+            <UploadEarButton
+              settings={settings}
+              profile={uploadProfile}
+              onOpenApps={onOpenApps}
+              resolve={async () => {
+                const f = await findEar(uploadProfile);
+                if (!f) return { error: "The EAR is missing from the build output. Run the build again." };
+                const end = run.endedAt ?? run.startedAt;
+                return { file: f, warning: f.mtime > end ? `This EAR was built at ${new Date(f.mtime).toLocaleString()}, after this run ended. It may not be this run's output.` : undefined };
+              }}
+            />
+          )}
           <Button size="sm" variant="destructive" onClick={() => setConfirmDelete(true)}>
             <Trash2 /> Delete
           </Button>
@@ -536,6 +560,7 @@ function RunDetail({ run, allRuns, settings, onBack, onRerun, busy, onDeleted }:
             </span>
           </Hint>
           <CopyButton text={run.dir} label="Copy run folder path" />
+          <RevealButton path={run.dir} label="Show run folder in Explorer" />
           {run.mode === CUSTOM_MODE && run.customArgs && (
             <Hint label={`args: ${run.customArgs}`}>
               <span className="ml-auto truncate font-mono">args: {run.customArgs}</span>

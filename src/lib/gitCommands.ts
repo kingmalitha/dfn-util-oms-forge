@@ -3,6 +3,7 @@
  * `runGitAction` is the only place that spawns git; an action blocked in Settings > Git (or not available) throws.
  */
 import { Command } from "@tauri-apps/plugin-shell";
+import { audit } from "./audit";
 import { decodeBytes, toBytes } from "./decode";
 
 export type GitKind = "read" | "write";
@@ -84,8 +85,33 @@ export interface GitOut {
 export async function runGitAction(id: string, cwd: string, args: string[]): Promise<GitOut> {
   const action = GIT_ACTIONS.find((a) => a.id === id);
   if (!action) throw new GitBlockedError(id, `Unknown git action '${id}'`);
-  if (action.planned || !action.command) throw new GitBlockedError(id, `Git action '${action.label}' is not available yet`);
-  if (blocked.has(id)) throw new GitBlockedError(id, `Git action '${action.label}' is blocked in Settings → Git`);
-  const out = await Command.create(action.command, args, { cwd, encoding: "raw" }).execute();
-  return { code: out.code, stdout: decodeBytes(toBytes(out.stdout)), stderr: decodeBytes(toBytes(out.stderr)) };
+  const write = action.kind === "write";
+  const note = (result: "ok" | "failed" | "denied", detail?: string) =>
+    write &&
+    audit({
+      category: "git",
+      action: id,
+      summary: `${action.label} (git ${args.join(" ")})${result === "denied" ? " was refused" : result === "failed" ? " failed" : ""}`,
+      target: cwd,
+      result,
+      detail,
+    });
+  if (action.planned || !action.command) {
+    note("denied", "not available");
+    throw new GitBlockedError(id, `Git action '${action.label}' is not available yet`);
+  }
+  if (blocked.has(id)) {
+    note("denied", "blocked in Settings");
+    throw new GitBlockedError(id, `Git action '${action.label}' is blocked in Settings → Git`);
+  }
+  let out;
+  try {
+    out = await Command.create(action.command, args, { cwd, encoding: "raw" }).execute();
+  } catch (e) {
+    note("failed", e instanceof Error ? e.message : String(e));
+    throw e;
+  }
+  const res = { code: out.code, stdout: decodeBytes(toBytes(out.stdout)), stderr: decodeBytes(toBytes(out.stderr)) };
+  note(res.code === 0 ? "ok" : "failed", res.code === 0 ? undefined : `exit ${res.code}: ${res.stderr.trim().split(/\r?\n/)[0]}`);
+  return res;
 }

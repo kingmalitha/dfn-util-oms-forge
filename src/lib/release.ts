@@ -7,6 +7,7 @@ import { expandTemplate, type TicketRow, type UnparsedCommit } from "./releaseNo
 import { runFolderName } from "./runlog";
 import type { TestsTotals } from "./resultBlock";
 import type { TierStatus } from "./runner";
+import type { UploadResult } from "./winscp";
 import { tierPath, type Profile, type ReleaseConfig, type ReleaseStep, type ReleaseType, type Settings, type TierKey } from "./settings";
 
 export type ReleaseStatus = "running" | "awaiting" | "failed" | "cancelled" | "interrupted" | "released" | "released-with-failures";
@@ -127,6 +128,8 @@ export interface ReleaseRecord {
   noteAt?: number;
   /** Answers given to the "ask when generating" fields of the template mapping (by field key). */
   noteInputs?: Record<string, string>;
+  /** Optional EAR upload after delivery (WinSCP): the latest result per target. An upload failure never fails the release. */
+  uploads?: UploadResult[];
   /** Why the release did not finish (delivery or artifact error). */
   error?: string;
 }

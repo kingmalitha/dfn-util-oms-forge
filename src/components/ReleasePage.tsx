@@ -159,7 +159,7 @@ export function ReleasePage({ settings, rel, running, store, tierKeys, tierLabel
                 </KV>
               </div>
             </Panel>
-            <RunSections rel={rel} record={rec} live={live} running={running} store={store} tierKeys={tierKeys} tierLabels={tierLabels} onStop={onStop} resumeRequest={resumeRequest} />
+            <RunSections rel={rel} record={rec} live={live} running={running} store={store} tierKeys={tierKeys} tierLabels={tierLabels} onStop={onStop} resumeRequest={resumeRequest} settings={settings} />
             {!live && isFinished(rec.status) && <ReleaseNotePanel key={rec.id} settings={settings} rel={rel} rec={rec} onSaveSettings={onSaveSettings} />}
           </>
         )}

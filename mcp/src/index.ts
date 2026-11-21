@@ -71,7 +71,7 @@ function failures(s: RunSummary) {
       reason: t.reason,
       crashed: t.crashed || undefined,
       errors: t.errors,
-      log: `${s.dir}\\${t.tier}.log`,
+      log: `${s.dir}\\${t.log ?? `${t.tier}.log`}`,
     }));
 }
 

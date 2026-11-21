@@ -2,10 +2,12 @@ import type { ComponentType } from "react";
 import { Blocks, Bot, Mail, Server, type LucideIcon } from "lucide-react";
 import { JiraDetail } from "@/components/integrations/JiraDetail";
 import { McpDetail } from "@/components/integrations/McpDetail";
+import { WinscpDetail } from "@/components/integrations/WinscpDetail";
 import { getJiraTestResult } from "@/lib/jiraTestState";
 import { getMcpStatus } from "@/lib/mcp/store";
 import { JIRA_TOKEN, hasSecret } from "@/lib/secrets";
-import { isIntegrationEnabled, type Settings } from "@/lib/settings";
+import { getActiveProfile, isIntegrationEnabled, type Settings } from "@/lib/settings";
+import { resolveWinscp } from "@/lib/winscp";
 
 export type IntegrationStatus = "connected" | "not-configured" | "error" | "coming-soon" | "disabled";
 
@@ -62,6 +64,18 @@ export const INTEGRATIONS: Integration[] = [
     },
     Detail: McpDetail,
   },
-  { id: "winscp", name: "WinSCP", icon: Server, description: "Upload release artifacts to a server.", status: comingSoon, Detail: null },
+  {
+    id: "winscp",
+    name: "WinSCP",
+    icon: Server,
+    description: "Upload the built EAR to your servers.",
+    disableNote: "The upload buttons are hidden.",
+    status: async (s) => {
+      if (!isIntegrationEnabled(s, "winscp")) return "disabled";
+      if (!(await resolveWinscp(s)).ok) return "error";
+      return getActiveProfile(s).uploads.targets.length > 0 ? "connected" : "not-configured";
+    },
+    Detail: WinscpDetail,
+  },
   { id: "email", name: "Email", icon: Mail, description: "Send release notes and build results.", status: comingSoon, Detail: null },
 ];

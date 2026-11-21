@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CopyButton } from "@/components/PathText";
+import { CopyButton, RevealButton } from "@/components/PathText";
 import { PanelHeader } from "@/components/PanelHeader";
 import { formatDur } from "@/lib/evidence";
 import type { ReleaseRecord, ReleaseStatus } from "@/lib/release";
@@ -42,6 +42,7 @@ export function FilePath({ label, path }: { label: string; path: string }) {
         </span>
       </Hint>
       <CopyButton text={path} label={`Copy ${label.toLowerCase()}`} />
+      <RevealButton path={path} label={`Show ${label.toLowerCase()} in Explorer`} />
     </div>
   );
 }

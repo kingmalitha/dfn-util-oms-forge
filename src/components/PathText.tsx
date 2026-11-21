@@ -1,7 +1,9 @@
-import { Check, Copy } from "lucide-react";
+import { useState } from "react";
+import { Check, Copy, FolderOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Hint } from "@/components/Hint";
+import { showInExplorer } from "@/lib/openFolder";
 import { useCopied } from "@/lib/useCopied";
 import { cn } from "@/lib/utils";
 
@@ -43,6 +45,32 @@ export function CopyButton({ text, label = "Copy", className }: { text: string; 
         }}
       >
         {done ? <Check className="text-success size-3.5" /> : <Copy className="size-3.5" />}
+      </Button>
+    </Hint>
+  );
+}
+
+/** Small icon button that shows a file or folder in Explorer; a failure shows in its tooltip for a few seconds. */
+export function RevealButton({ path, label = "Show in Explorer", className }: { path: string; label?: string; className?: string }) {
+  const [error, setError] = useState("");
+  const shown = error || label;
+  return (
+    <Hint label={shown}>
+      <Button
+        type="button"
+        size="icon"
+        variant="ghost"
+        className={cn("size-6 shrink-0", error && "text-danger", className)}
+        aria-label={shown}
+        disabled={!path}
+        onClick={() => {
+          showInExplorer(path).catch((e) => {
+            setError(e instanceof Error ? e.message : String(e));
+            setTimeout(() => setError(""), 5000);
+          });
+        }}
+      >
+        <FolderOpen className="size-3.5" />
       </Button>
     </Hint>
   );

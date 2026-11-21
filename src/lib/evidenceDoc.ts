@@ -38,6 +38,8 @@ export interface EvidenceData {
   tiers: EvidenceTier[];
   steps: EvidenceStep[];
   artifact?: { name: string; size: string; sha256: string; path: string };
+  /** Optional upload section: one row per target; empty means "Not uploaded". */
+  uploads?: [string, string][];
   generatedAt: string;
 }
 
@@ -238,6 +240,11 @@ export function renderPdf(e: EvidenceData): Uint8Array {
       ["Delivered to", e.artifact.path],
     ]);
   }
+  if (e.artifact && e.uploads) {
+    w.heading("Upload");
+    if (e.uploads.length === 0) w.text("Not uploaded", 10);
+    else w.kv(e.uploads);
+  }
   w.heading("Result blocks");
   for (const s of e.steps) {
     w.text(`${s.n}. ${s.role} ${s.mode} - ${s.status.toUpperCase()} - ${s.duration}`, 10, { bold: true, color: statusColor(s.status), gap: 3 });
@@ -334,6 +341,18 @@ export async function renderDocx(e: EvidenceData): Promise<Uint8Array> {
           }),
       ),
     );
+  }
+  if (e.artifact && e.uploads) {
+    children.push(h("Upload"));
+    if (e.uploads.length === 0) children.push(para("Not uploaded", { after: 40 }));
+    for (const [k, v] of e.uploads) {
+      children.push(
+        new Paragraph({
+          spacing: { after: 40 },
+          children: [new TextRun({ text: `${k}: `, bold: true, size: 20, color: hex(GREY) }), new TextRun({ text: v, size: 20 })],
+        }),
+      );
+    }
   }
   children.push(h("Result blocks"));
   for (const s of e.steps) {

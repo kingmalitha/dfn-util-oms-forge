@@ -546,6 +546,30 @@
             "/T",
             "/F"
           ]
+        },
+        {
+          "name": "winscp-x86",
+          "cmd": "C:Program Files (x86)WinSCPWinSCP.com",
+          "args": [
+            {
+              "validator": "^/script=[A-Za-z]:\\[^\"<>|?*&%^]+[.]txt$"
+            },
+            {
+              "validator": "^/log=[A-Za-z]:\\[^\"<>|?*&%^]+[.]log$"
+            }
+          ]
+        },
+        {
+          "name": "winscp",
+          "cmd": "C:Program FilesWinSCPWinSCP.com",
+          "args": [
+            {
+              "validator": "^/script=[A-Za-z]:\\[^\"<>|?*&%^]+[.]txt$"
+            },
+            {
+              "validator": "^/log=[A-Za-z]:\\[^\"<>|?*&%^]+[.]log$"
+            }
+          ]
         }
       ]
     }

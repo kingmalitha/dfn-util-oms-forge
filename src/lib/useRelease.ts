@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { audit } from "./audit";
 import { notifyReleaseFinished } from "./notify";
 import { executeRelease, canPackageAnyway, type FailureDecision } from "./pipeline";
 import { runPreflight, type Preflight, type ReleasePlan } from "./preflight";
@@ -130,9 +131,19 @@ export function useRelease(b: Build) {
             first,
           );
           setRecord(final);
+          audit({
+            category: "release",
+            action: "finish",
+            summary: `Release ${final.label || final.version} ${final.status}`,
+            workspace: final.profile,
+            target: final.dir,
+            result: isFinished(final.status) ? "ok" : final.status === "cancelled" ? "cancelled" : "failed",
+            detail: final.status === "released-with-failures" ? "released with accepted failures" : undefined,
+          });
           if (settings.notifyOnFinish) void notifyReleaseFinished(final);
         } catch (e) {
           setError(e instanceof Error ? e.message : String(e));
+          audit({ category: "release", action: "finish", summary: `Release ${rec.label || rec.version} failed`, workspace: rec.profile, target: rec.dir, result: "failed", detail: e instanceof Error ? e.message : String(e) });
         } finally {
           onCancel.current = null;
           resolver.current = null;
@@ -185,6 +196,7 @@ export function useRelease(b: Build) {
         noteEnv: p.noteEnv,
       };
       setRecord(rec);
+      audit({ category: "release", action: "start", summary: `Release ${label || p.version} started (${plan.type}, version ${p.version})`, workspace: profile.name, target: dir, result: "ok" });
       await launch(rec);
     },
     [settings, check, launch],

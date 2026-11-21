@@ -9,10 +9,11 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import type { LogStore } from "@/lib/logstore";
 import { isFinished, resumeStep, type ReleaseRecord } from "@/lib/release";
-import { tierRole, type TierKey } from "@/lib/settings";
+import { tierRole, type Settings, type TierKey } from "@/lib/settings";
 import type { ReleaseApi } from "@/lib/useRelease";
 import { cn } from "@/lib/utils";
 import { FilePath, OUTCOME, Panel, TYPE_LABEL } from "./parts";
+import { ReleaseUpload } from "./ReleaseUpload";
 import { Hint } from "@/components/Hint";
 
 interface Props {
@@ -28,6 +29,7 @@ interface Props {
   resumeRequest?: number;
   /** Leave out the Result panel (the Create release stepper has its own Result step). */
   hideResult?: boolean;
+  settings?: Settings;
 }
 
 function StepDot({ status, accepted }: { status: string; accepted: boolean }) {
@@ -37,7 +39,7 @@ function StepDot({ status, accepted }: { status: string; accepted: boolean }) {
 }
 
 /** The step timeline (the running step expands into the live log), the failure decision and the result. */
-export function RunSections({ rel, record, live, running, store, tierKeys, tierLabels, onStop, resumeRequest, hideResult }: Props) {
+export function RunSections({ rel, record, live, running, store, tierKeys, tierLabels, onStop, resumeRequest, hideResult, settings }: Props) {
   const [now, setNow] = useState(Date.now());
   const [reason, setReason] = useState("");
   const [deciding, setDeciding] = useState(false);
@@ -211,6 +213,7 @@ export function RunSections({ rel, record, live, running, store, tierKeys, tierL
             ))}
             {record.notePath && <FilePath label="Release note" path={record.notePath} />}
             <FilePath label="Release folder" path={record.dir} />
+            {settings && <ReleaseUpload rel={rel} record={record} settings={settings} />}
           </div>
         </Panel>
       )}

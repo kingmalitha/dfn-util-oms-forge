@@ -175,9 +175,36 @@ export function lastTierDuration(runs: readonly RunRecord[], profile: string, ti
   return r?.tiers[tier]?.durationMs;
 }
 
+/** Log file names per tier as recorded in run.json (`tiers[].log`); empty for older runs. */
+export async function loadLogNames(runDir: string): Promise<Partial<Record<TierKey, string>>> {
+  const out: Partial<Record<TierKey, string>> = {};
+  try {
+    const j = JSON.parse(await readTextFile(await join(runDir, "run.json")));
+    for (const t of Array.isArray(j?.tiers) ? j.tiers : []) {
+      if (t && (TIER_KEYS as readonly string[]).includes(t.tier) && typeof t.log === "string" && !/[\\/]/.test(t.log)) out[t.tier as TierKey] = t.log;
+    }
+  } catch {
+    // No readable run.json: fall back to the old names.
+  }
+  return out;
+}
+
+/**
+ * Absolute path of a tier's log in a run folder: the recorded `<tier>-<mode>.log` (`log`, or looked up in run.json
+ * when omitted), else the old `<tier>.log` of older runs. The path may not exist.
+ */
+export async function tierLogFile(runDir: string, tier: TierKey, log?: string): Promise<string> {
+  const name = log ?? (await loadLogNames(runDir))[tier];
+  if (name) {
+    const file = await join(runDir, name);
+    if (await exists(file)) return file;
+  }
+  return join(runDir, `${tier}.log`);
+}
+
 /** Log of one tier, as lines. Empty when the file is missing. */
-export async function loadRunLog(runDir: string, tier: TierKey): Promise<string[]> {
-  const file = await join(runDir, `${tier}.log`);
+export async function loadRunLog(runDir: string, tier: TierKey, log?: string): Promise<string[]> {
+  const file = await tierLogFile(runDir, tier, log);
   if (!(await exists(file))) return [];
   const lines = (await readTextFile(file)).split("\n").map((l) => l.replace(/\r$/, ""));
   if (lines.length && lines[lines.length - 1] === "") lines.pop();
@@ -187,8 +214,9 @@ export async function loadRunLog(runDir: string, tier: TierKey): Promise<string[
 /** A LogStore filled from the saved tier logs, in build order. Stops early if `signal.aborted`. */
 export async function loadRunStore(runDir: string, signal?: { aborted: boolean }): Promise<LogStore> {
   const store = new LogStore();
+  const names = await loadLogNames(runDir);
   for (const tier of TIER_KEYS) {
-    const lines = await loadRunLog(runDir, tier).catch(() => []);
+    const lines = await loadRunLog(runDir, tier, names[tier] ?? "").catch(() => []);
     if (signal?.aborted) break;
     for (const l of lines) store.push(tier, l, "stdout");
   }
