@@ -19,10 +19,11 @@ import {
   useUploadSession,
   type UploadFile,
 } from "@/lib/uploadStore";
+import { formatMb, formatSpeed } from "@/lib/uploadProgress";
 import { remotePath, type UploadStatus } from "@/lib/winscp";
 
 /** Long paths keep their start and the file name at the end. */
-function middleCut(text: string, max = 56): string {
+function middleCut(text: string, max = 72): string {
   if (text.length <= max) return text;
   const tail = Math.ceil(max * 0.6);
   return `${text.slice(0, max - tail - 1)}…${text.slice(-tail)}`;
@@ -60,7 +61,7 @@ export function UploadDialog() {
 
   return (
     <Dialog open={s.open} onOpenChange={(o) => !o && closeUploadWindow()}>
-      <DialogContent className="max-w-xl" showClose={false}>
+      <DialogContent className="max-w-2xl" showClose={false}>
         <DialogHeader>
           <DialogTitle>Upload EAR</DialogTitle>
           <DialogDescription>Send the EAR to your servers with WinSCP.</DialogDescription>
@@ -96,7 +97,7 @@ export function UploadDialog() {
                 const label = s ? UPLOAD_LABEL[s.status] : undefined;
                 const elapsed = s?.status === "uploading" && s.startedAt ? formatDuration(now - s.startedAt) : "";
                 return (
-                  <li key={t.id} className="flex flex-col gap-1.5 px-3 py-2">
+                  <li key={t.id} className="flex flex-col gap-2.5 px-4 py-3.5">
                     <div className="flex items-center gap-3">
                       {!started && (
                         <Switch
@@ -106,24 +107,45 @@ export function UploadDialog() {
                           onCheckedChange={(v) => tickTarget(t.id, v)}
                         />
                       )}
-                      <span className="flex min-w-0 flex-1 flex-col">
-                        <span className="truncate font-semibold tracking-wider uppercase">{t.name || t.savedSite}</span>
-                        <Hint label={`${t.savedSite}:${remotePath(t.remoteDir, file.name)}`}>
-                          <span tabIndex={0} className="text-muted-foreground focus-visible:ring-ring/50 truncate font-mono outline-none focus-visible:ring-2">{middleCut(remotePath(t.remoteDir, file.name))}</span>
-                        </Hint>
-                      </span>
-                      {label && <Badge variant={label.variant}>{label.text}</Badge>}
-                      {elapsed && <span className="text-muted-foreground shrink-0 whitespace-nowrap tabular-nums">{s?.percent !== undefined ? `${s.percent}% · ` : ""}{elapsed}</span>}
+                      <span className="min-w-0 flex-1 truncate text-sm font-semibold tracking-wider uppercase">{t.name || t.savedSite}</span>
+                      {label && <Badge variant={label.variant} className="shrink-0">{label.text}</Badge>}
                       {s?.status === "failed" && !running && (
                         <Button size="xs" variant="outline" onClick={() => retryTargets([t.id])}>
                           <RotateCcw /> Retry
                         </Button>
                       )}
                     </div>
+                    <Hint label={`${t.savedSite}:${remotePath(t.remoteDir, file.name)}`}>
+                      <span tabIndex={0} className="text-muted-foreground focus-visible:ring-ring/50 -mt-1 truncate font-mono outline-none focus-visible:ring-2">{middleCut(remotePath(t.remoteDir, file.name))}</span>
+                    </Hint>
                     {s?.status === "uploading" && (
-                      <div className="bg-border h-1 w-full overflow-hidden" role="progressbar" aria-label={`Upload to ${t.name || t.savedSite}`} aria-valuenow={s.percent} aria-valuemin={0} aria-valuemax={100}>
-                        <div className={`bg-foreground h-full ${s.percent === undefined ? "upload-indeterminate w-1/3" : ""}`} style={s.percent === undefined ? undefined : { width: `${s.percent}%` }} />
-                      </div>
+                      <>
+                        <div className="bg-border h-1.5 w-full overflow-hidden" role="progressbar" aria-label={`Upload to ${t.name || t.savedSite}`} aria-valuenow={s.percent} aria-valuemin={0} aria-valuemax={100}>
+                          <div
+                            className={`bg-foreground h-full transition-[width] duration-700 ease-out motion-reduce:transition-none ${s.percent === undefined ? "upload-indeterminate w-1/3" : ""}`}
+                            style={s.percent === undefined ? undefined : { width: `${s.percent}%` }}
+                          />
+                        </div>
+                        <div className="flex items-baseline gap-3 tabular-nums whitespace-nowrap">
+                          {s.percent !== undefined ? (
+                            <>
+                              <span className="text-foreground text-base font-semibold">{s.percent}%</span>
+                              {s.done !== undefined && s.total !== undefined && (
+                                <span className="text-muted-foreground">{formatMb(s.done)} of {formatMb(s.total)}</span>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-muted-foreground">Starting…</span>
+                          )}
+                          <span className="flex-1" />
+                          {s.speed ? <span className="text-muted-foreground">{formatSpeed(s.speed)}</span> : null}
+                          {s.etaMs !== undefined ? (
+                            <span className="text-foreground">{s.estimated ? "about " : ""}{formatDuration(Math.ceil(s.etaMs / 1000) * 1000)} left</span>
+                          ) : (
+                            <span className="text-muted-foreground">{elapsed}</span>
+                          )}
+                        </div>
+                      </>
                     )}
                     {s?.status === "asking" && ask?.id === t.id && (
                       <div className="flex flex-wrap items-center gap-2">

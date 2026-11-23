@@ -7,6 +7,7 @@ import type { TierStatus } from "@/lib/runner";
 import { formatDuration } from "@/lib/duration";
 import { UPLOAD_LABEL } from "@/components/UploadDialog";
 import { dismissUpload, openUploadWindow, requestCancel, retryTargets, useUploadSession } from "@/lib/uploadStore";
+import { progressText } from "@/lib/uploadProgress";
 import type { UploadStatus } from "@/lib/winscp";
 
 const GLYPH: Record<UploadStatus, TierStatus> = {
@@ -105,7 +106,7 @@ export function UploadPanel() {
                 <Hint label={t.name ? `${t.name} (${t.savedSite})` : t.savedSite}>
                   <span tabIndex={0} className="focus-visible:ring-ring/50 min-w-0 flex-1 truncate font-semibold tracking-wider uppercase outline-none focus-visible:ring-2">{t.name || t.savedSite}</span>
                 </Hint>
-                {active && <span className="text-muted-foreground shrink-0 whitespace-nowrap tabular-nums">{known ? `${st.percent}%` : elapsed}</span>}
+                {active && <span className="text-muted-foreground shrink-0 whitespace-nowrap tabular-nums">{known ? progressText(st, true) : st.etaMs !== undefined ? progressText({ etaMs: st.etaMs, estimated: st.estimated }) : elapsed}</span>}
                 <Hint label={st.message ?? UPLOAD_LABEL[st.status].text}>
                   <span>
                     <StatusBadge status={GLYPH[st.status]} />

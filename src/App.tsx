@@ -860,20 +860,21 @@ function App() {
                           <CopyButton text={b.runDir} label="Copy run folder path" />
                           <RevealButton path={b.runDir} label="Show run folder in Explorer" />
                           {!b.running && <ExportZipButton dir={b.runDir} iconOnly />}
-                          {earFresh && (
-                            <UploadEarButton
-                              iconOnly
-                              settings={b.settings}
-                              profile={profile}
-                              onOpenApps={() => navigate("integrations", "winscp")}
-                              resolve={async () => {
-                                const f = await findEar(profile, earSince ?? Number.MAX_SAFE_INTEGER);
-                                return f ? { file: f } : { error: "No fresh EAR was found in the Custom tier." };
-                              }}
-                            />
-                          )}
                         </span>
                       </>
+                    )}
+                    {earFresh && !b.running && (
+                      <span className="ml-auto">
+                        <UploadEarButton
+                          settings={b.settings}
+                          profile={profile}
+                          onOpenApps={() => navigate("integrations", "winscp")}
+                          resolve={async () => {
+                            const f = await findEar(profile, earSince ?? Number.MAX_SAFE_INTEGER);
+                            return f ? { file: f } : { error: "No fresh EAR was found in the Custom tier." };
+                          }}
+                        />
+                      </span>
                     )}
                     {earNote && <span className="text-warning">{earNote}</span>}
                   </div>

@@ -12,6 +12,8 @@ import { appDataDir, join } from "@tauri-apps/api/path";
 import { exists, mkdir, remove, writeTextFile } from "@tauri-apps/plugin-fs";
 import { Command, type Child } from "@tauri-apps/plugin-shell";
 import { audit } from "./audit";
+import { formatDuration } from "./duration";
+import { ProgressTracker, formatSpeed, lastSpeed, parseStatSize, saveSpeed } from "./uploadProgress";
 import { LineDecoder, decodeBytes, toBytes } from "./decode";
 import { notify } from "./notify";
 import { findArtifact, type FoundArtifact } from "./release";
@@ -111,15 +113,26 @@ export class UploadJob {
     this.child = c;
     if (c && this.cancelled) void this.kill();
   }
+  /** The size poll that runs next to the upload (see pollRemoteSize). */
+  private poll: Child | null = null;
+  setPoll(c: Child | null): void {
+    this.poll = c;
+  }
   async cancel(): Promise<void> {
     this.cancelled = true;
-    await this.kill();
+    await Promise.all([this.kill(), this.killPoll()]);
+  }
+  async killPoll(): Promise<void> {
+    await killPid(this.poll?.pid);
   }
   private async kill(): Promise<void> {
-    const pid = this.child?.pid;
-    if (pid === undefined) return;
-    await Command.create("taskkill", ["/PID", String(pid), "/T", "/F"]).execute().catch(() => undefined);
+    await killPid(this.child?.pid);
   }
+}
+
+async function killPid(pid: number | undefined): Promise<void> {
+  if (pid === undefined) return;
+  await Command.create("taskkill", ["/PID", String(pid), "/T", "/F"]).execute().catch(() => undefined);
 }
 
 interface ScriptOutcome {
@@ -136,7 +149,7 @@ async function uploadsDir(): Promise<string> {
 }
 
 /** Run one script with WinSCP.com. Output is read as raw bytes; only the exit code decides success. */
-async function runScript(settings: Settings, job: UploadJob, lines: string[], tag: string, onProgress?: (pct: number) => void): Promise<ScriptOutcome> {
+async function runScript(settings: Settings, job: UploadJob, lines: string[], tag: string): Promise<ScriptOutcome> {
   const w = await resolveWinscp(settings);
   if (!w.ok) return { code: null, tail: [], error: w.error };
   const stamp = runFolderName(new Date());
@@ -158,15 +171,7 @@ async function runScript(settings: Settings, job: UploadJob, lines: string[], ta
   const dec = new LineDecoder(keep);
   try {
     const cmd = Command.create(w.name, [`/script=${scriptFile}`, `/log=${logFile}`], { encoding: "raw" });
-    const onData = (c: unknown) => {
-      // Progress lines end in "NN%" and are rewritten in place (carriage returns), so look at every chunk, not only whole lines.
-      if (onProgress) {
-        const m = [...decodeBytes(toBytes(c)).matchAll(/(\d{1,3})%/g)];
-        const last = m[m.length - 1];
-        if (last) onProgress(Math.min(100, Number(last[1])));
-      }
-      dec.push(c);
-    };
+    const onData = (c: unknown) => dec.push(c);
     cmd.stdout.on("data", onData);
     cmd.stderr.on("data", onData);
     return await new Promise<ScriptOutcome>((resolve) => {
@@ -215,14 +220,67 @@ export async function remoteFileExists(settings: Settings, target: UploadTarget,
   return !out.error && out.code === 0;
 }
 
+export const pollScript = (t: UploadTarget, name: string): string[] => [...HEAD, open(t), `stat ${quote(safeText("The folder", `${remotePath(t.remoteDir, name)}.filepart`))}`, "exit"];
+
+let pollSeq = 0;
+
+/**
+ * Size of the partial file (`<name>.filepart`) on the server while the upload runs, or null (not there yet, already renamed,
+ * or any failure). Its script and log are deleted at once. Never throws and is never audited.
+ */
+async function pollRemoteSize(settings: Settings, job: UploadJob, target: UploadTarget, name: string): Promise<number | null> {
+  let scriptFile = "";
+  let logFile = "";
+  try {
+    const w = await resolveWinscp(settings);
+    if (!w.ok || job.cancelled) return null;
+    const dir = await uploadsDir();
+    const base = `${runFolderName(new Date())}-poll${++pollSeq}`;
+    scriptFile = await join(dir, `${base}.txt`);
+    logFile = await join(dir, `${base}.log`);
+    const text = pollScript(target, name).join("\r\n") + "\r\n";
+    // eslint-disable-next-line no-control-regex
+    await writeTextFile(scriptFile, /[^\x00-\x7f]/.test(text) ? `﻿${text}` : text);
+    let out = "";
+    const cmd = Command.create(w.name, [`/script=${scriptFile}`, `/log=${logFile}`], { encoding: "raw" });
+    cmd.stdout.on("data", (c) => {
+      out += decodeBytes(toBytes(c));
+    });
+    cmd.stderr.on("data", () => undefined);
+    const code = await new Promise<number | null>((resolve) => {
+      cmd.on("close", ({ code }) => resolve(code));
+      cmd.on("error", () => undefined);
+      cmd.spawn().then(
+        (child) => job.setPoll(child),
+        () => resolve(null),
+      );
+    });
+    return code === 0 ? parseStatSize(out, `${name}.filepart`) : null;
+  } catch {
+    return null;
+  } finally {
+    job.setPoll(null);
+    if (scriptFile) await remove(scriptFile).catch(() => undefined);
+    if (logFile) await remove(logFile).catch(() => undefined);
+  }
+}
+
 // --- the upload flow -----------------------------------------------------------
 
 export type UploadStatus = "pending" | "checking" | "asking" | "uploading" | "uploaded" | "skipped" | "failed" | "cancelled";
 
 export interface TargetState {
   status: UploadStatus;
-  /** 0 to 100 while uploading; undefined when WinSCP gave no percentage (show elapsed time instead). */
+  /** 0 to 100 while uploading; undefined until the first size sample (show the estimate or elapsed time instead). */
   percent?: number;
+  /** Bytes on the server and the local file size. */
+  done?: number;
+  total?: number;
+  /** Bytes per second (smoothed). */
+  speed?: number;
+  /** Milliseconds left; `estimated` when it comes from an earlier upload. */
+  etaMs?: number;
+  estimated?: boolean;
   startedAt?: number;
   /** The error, or why it was skipped. */
   message?: string;
@@ -246,7 +304,7 @@ export interface UploadRequest {
   settings: Settings;
   workspace: string;
   /** Local EAR path and the name it gets on the server. */
-  file: { path: string; name: string };
+  file: { path: string; name: string; size?: number };
   targets: UploadTarget[];
   job: UploadJob;
   onState: (targetId: string, state: TargetState) => void;
@@ -309,12 +367,38 @@ export async function uploadToTargets(req: UploadRequest): Promise<UploadResult[
         continue;
       }
       const startedAt = Date.now();
-      req.onState(t.id, { status: "uploading", startedAt });
-      const out = await runScript(settings, job, uploadScript(t, file.path, file.name), `${t.name}-put`, (percent) => req.onState(t.id, { status: "uploading", startedAt, percent }));
+      const tracker = new ProgressTracker(file.size ?? 0, await lastSpeed(t.id));
+      req.onState(t.id, { status: "uploading", startedAt, ...tracker.initial() });
+      // Poll the partial file every 4 s (one poll at a time) while the put runs.
+      let stopped = false;
+      let polling = false;
+      const timer = setInterval(() => {
+        if (polling || stopped || !file.size) return;
+        polling = true;
+        void pollRemoteSize(settings, job, t, file.name)
+          .then((size) => {
+            if (size !== null && !stopped) req.onState(t.id, { status: "uploading", startedAt, ...tracker.sample(size) });
+          })
+          .finally(() => {
+            polling = false;
+          });
+      }, 4000);
+      let out: ScriptOutcome;
+      try {
+        out = await runScript(settings, job, uploadScript(t, file.path, file.name), `${t.name}-put`);
+      } finally {
+        stopped = true;
+        clearInterval(timer);
+        await job.killPoll();
+      }
       if (job.cancelled) done("cancelled");
       else if (out.error) done("failed", out.error);
-      else if (out.code === 0) done("uploaded");
-      else done("failed", out.tail.slice(-2).join(" | ") || `WinSCP exited with ${out.code}`);
+      else if (out.code === 0) {
+        const ms = Date.now() - startedAt;
+        const avg = tracker.average(file.size, ms);
+        if (avg) void saveSpeed(t.id, avg);
+        done("uploaded", `Uploaded in ${formatDuration(ms)}${avg ? ` · ${formatSpeed(avg)}` : ""}`);
+      } else done("failed", out.tail.slice(-2).join(" | ") || `WinSCP exited with ${out.code}`);
     } catch (e) {
       done("failed", msg(e));
     }
