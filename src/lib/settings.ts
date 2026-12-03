@@ -193,7 +193,11 @@ export interface WinscpConfig {
   folder: string;
   /** Build page: upload the EAR by itself after a passed build. */
   uploadAfterBuild: boolean;
+  /** When the EAR is already on a target: ask each time, overwrite or skip. */
+  ifExists: WinscpIfExists;
 }
+
+export type WinscpIfExists = "ask" | "overwrite" | "skip";
 
 export const DEFAULT_WINSCP_FOLDER = "C:\\Program Files (x86)\\WinSCP";
 
@@ -422,7 +426,7 @@ export const DEFAULT_SETTINGS: Settings = {
   git: { blocked: DEFAULT_GIT_BLOCKED, seen: GIT_ACTION_IDS },
   mcp: { enabled: false, port: 47821, autoApprove: false, serverPath: "" },
   integrations: { enabled: {} },
-  winscp: { folder: DEFAULT_WINSCP_FOLDER, uploadAfterBuild: false },
+  winscp: { folder: DEFAULT_WINSCP_FOLDER, uploadAfterBuild: false, ifExists: "ask" },
   // Replaced by detection (VS Code on PATH) the first time settings load without an ide value.
   ide: { kind: "none" },
 };
@@ -762,7 +766,10 @@ export function normalizeSettings(raw: StoredSettings | undefined): Settings {
     },
     // Migration: settings stored before the WinSCP upload get the usual install folder.
     // A folder without any backslash is the broken default of an early build ("C:Program Files (x86)WinSCP").
-    winscp: { folder: typeof raw.winscp?.folder === "string" && raw.winscp.folder.trim() && raw.winscp.folder.includes("\\") ? raw.winscp.folder : d.winscp.folder, uploadAfterBuild: raw.winscp?.uploadAfterBuild === true },
+    winscp: { folder: typeof raw.winscp?.folder === "string" && raw.winscp.folder.trim() && raw.winscp.folder.includes("\\") ? raw.winscp.folder : d.winscp.folder, uploadAfterBuild: raw.winscp?.uploadAfterBuild === true,
+      // Migration: settings stored before the "if the file exists" choice ask each time.
+      ifExists: raw.winscp?.ifExists === "overwrite" || raw.winscp?.ifExists === "skip" ? raw.winscp.ifExists : "ask",
+    },
   };
 }
 

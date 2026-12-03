@@ -351,8 +351,9 @@ export async function uploadToTargets(req: UploadRequest): Promise<UploadResult[
         continue;
       }
       if (await remoteFileExists(settings, t, file.name, job)) {
-        req.onState(t.id, { status: "asking" });
-        const answer = await req.askOverwrite(t);
+        const rule = settings.winscp.ifExists;
+        if (rule === "ask") req.onState(t.id, { status: "asking" });
+        const answer = rule === "ask" ? await req.askOverwrite(t) : rule;
         if (job.cancelled) {
           done("cancelled");
           continue;

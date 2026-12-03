@@ -7,7 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DEFAULTS_SCOPE, Field, Overridable, SectionHead, SettingsContext, type SettingsCtx } from "@/components/settings/shared";
 import type { DetailProps } from "@/lib/integrations";
-import { clearPath, isIntegrationEnabled, resolveRecord, setPath, type Settings, type UploadTarget } from "@/lib/settings";
+import { clearPath, isIntegrationEnabled, resolveRecord, setPath, type Settings, type UploadTarget, type WinscpIfExists } from "@/lib/settings";
 import { checkTarget, detectWinscpFolder, resolveWinscp } from "@/lib/winscp";
 
 type Status = { ok: boolean; text: string; busy?: boolean } | undefined;
@@ -158,6 +158,18 @@ export function WinscpDetail({ settings, onSave }: DetailProps) {
               </div>
             </Field>
             <StatusLine s={folderStatus} />
+            <Field label="If the file is already there" hint="Applies to every upload target.">
+              <Select value={draft.winscp.ifExists} onValueChange={(v) => edit((d) => void (d.winscp.ifExists = v as WinscpIfExists))}>
+                <SelectTrigger aria-label="If the file is already there" size="sm" className="w-48 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ask">Ask each time</SelectItem>
+                  <SelectItem value="overwrite">Overwrite</SelectItem>
+                  <SelectItem value="skip">Skip</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
             <p className="text-muted-foreground text-xs">Use an SSH key or a WinSCP master password in the saved site, so uploads never ask for a password.</p>
           </div>
         </div>

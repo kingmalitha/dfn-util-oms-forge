@@ -457,3 +457,7 @@ C3 (offline fallback) and C4 (automatic smart build from `git diff`) were remove
 ## Upload progress (poll the partial file)
 
 - [x] Awaiting try-out: real upload progress. WinSCP.com prints none when scripted, so every 4 s (one poll at a time) a short separate script runs `stat "<remote>.filepart"`; its size gives percent, bytes, a smoothed speed (EMA over sample deltas, resume-safe) and time left (`src/lib/uploadProgress.ts`, `pollRemoteSize` in `src/lib/winscp.ts`). The poll's script and log are deleted after each poll, failures are silent and never audited, and a cancel kills an in-flight poll. The last average speed per target is kept in `uploads/speeds.json`; before the first sample the row shows "about 1m 20s left" (indeterminate bar). Dialog shows `45% · 46.0 of 102.0 MB · 2.4 MB/s · 23s left`, the panel `45% · 2.4 MB/s · 23s left`. Success message: "Uploaded in 42s · 2.4 MB/s". The old "NN%" output parsing is removed.
+
+## Upload: if the file exists
+
+- [x] Awaiting try-out: Apps > WinSCP has "If the file is already there" (Ask each time / Overwrite / Skip), global in `settings.winscp.ifExists` (migration defaults to ask). Overwrite or Skip apply to every target without the prompt (`uploadToTargets` in `src/lib/winscp.ts`).
